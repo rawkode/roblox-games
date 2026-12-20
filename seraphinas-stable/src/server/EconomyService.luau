@@ -120,6 +120,7 @@ local function handleAdoptHorse(player: Player, payload: any)
 	)
 	table.insert(data.Horses, horseRecord)
 	data.ActiveHorseId = horseRecord.Id
+	dataServiceRef.MarkDirty(player)
 
 	horseServiceRef.SpawnSingleHorse(player, horseRecord)
 
@@ -162,6 +163,7 @@ local function handleUnlockStall(player: Player)
 
 	data.Coins -= cost
 	data.UnlockedStalls = nextStall
+	dataServiceRef.MarkDirty(player)
 	plotServiceRef.UpdateUnlockedStalls(player, nextStall)
 
 	dataServiceRef.SyncClient(player)
@@ -216,6 +218,7 @@ local function handleBuyTreat(player: Player, payload: any)
 
 	data.Coins -= totalCost
 	data.Treats[treatId] = (data.Treats[treatId] or 0) + qty
+	dataServiceRef.MarkDirty(player)
 
 	dataServiceRef.SyncClient(player)
 	dataServiceRef.Notify(player, string.format("Bought %dx %s!", qty, treatInfo.Name), "success")
@@ -259,6 +262,7 @@ local function handleBuyTackItem(player: Player, payload: any)
 
 		data.Coins -= info.Price
 		data.UnlockedTack.Colors[itemId] = true
+		dataServiceRef.MarkDirty(player)
 		dataServiceRef.SyncClient(player)
 		dataServiceRef.Notify(
 			player,
@@ -286,6 +290,7 @@ local function handleBuyTackItem(player: Player, payload: any)
 
 		data.Coins -= info.Price
 		data.UnlockedTack.Accessories[itemId] = true
+		dataServiceRef.MarkDirty(player)
 		dataServiceRef.SyncClient(player)
 		dataServiceRef.Notify(player, string.format("Unlocked %s!", info.Name), "success")
 	else
@@ -346,6 +351,7 @@ local function handleUpdateHorseTack(player: Player, payload: any)
 		BridleColorId = bridleId,
 		AccessoryId = accessoryId,
 	}
+	dataServiceRef.MarkDirty(player)
 
 	local model = horseServiceRef.GetHorseModel(horseId)
 	if model then
@@ -468,6 +474,7 @@ local function handleHurdleCleared(player: Player, payload: any)
 	local leveledUp = newLevel > prevLevel
 
 	data.Coins += Config.HURDLE_REWARD_COINS
+	dataServiceRef.MarkDirty(player)
 
 	HorseBuilder.SyncAttributes(model, horse)
 	HorseBuilder.UpdateOverhead(model, horse)
@@ -596,6 +603,7 @@ local function wireTrailCoin(coin: Instance)
 		setCoinVisualState(coin, false, savedStates)
 
 		data.Coins += Config.TRAIL_COIN_REWARD
+		dataServiceRef.MarkDirty(player)
 		dataServiceRef.SyncClient(player)
 		dataServiceRef.Notify(
 			player,

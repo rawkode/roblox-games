@@ -1,22 +1,42 @@
 --!strict
 
 local DataStoreService = game:GetService("DataStoreService")
+local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local EconomyLogic = require(ReplicatedStorage.Shared.EconomyLogic)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
+local SessionDataLogic = require(ReplicatedStorage.Shared.SessionDataLogic)
 local Types = require(ReplicatedStorage.Shared.Types)
 
 type PlayerData = Types.PlayerData
 type RemoteMap = Remotes.RemoteMap
 
 export type ContextGetter = (player: Player) -> any
+export type SaveOptions = {
+	Force: boolean?,
+	ReleaseLock: boolean?,
+}
 
-local MAX_RETRIES = 3
+type SessionMeta = {
+	LoadSucceeded: boolean,
+	ReadOnly: boolean,
+	Dirty: boolean,
+	HasLock: boolean,
+}
+
+local MAX_RETRIES = 4
 local BASE_RETRY_DELAY = 0.5
-local SHUTDOWN_TIMEOUT = 20
+local SHUTDOWN_TIMEOUT = 25
+local STUDIO_SHUTDOWN_TIMEOUT = 2
+local MIN_AUTOSAVE_BUDGET = 5
+
+local SERVER_SESSION_ID = if game.JobId ~= ""
+	then game.JobId
+	else "Studio_" .. HttpService:GenerateGUID(false)
 
 local DataService = {}
 
@@ -29,6 +49,7 @@ local dataStoreAvailable = true
 local warnedFallback = false
 
 local sessionData: { [number]: PlayerData } = {}
+local sessionMeta: { [number]: SessionMeta } = {}
 local savingLocks: { [number]: boolean } = {}
 local initialized = false
 
@@ -72,44 +93,88 @@ local function acquireDataStore(): DataStore?
 		return result
 	end
 
-	dataStoreAvailable = false
-	warnFallbackOnce(tostring(result))
+	local errStr = tostring(result)
+	if isApiDisabledError(errStr) or RunService:IsStudio() then
+		dataStoreAvailable = false
+		warnFallbackOnce(errStr)
+	else
+		warn("[Seraphina's Stable] Transient GetDataStore error: " .. errStr)
+	end
 	return nil
 end
 
-local function loadRawWithRetry(userId: number): (boolean, any)
+local function getUpdateBudget(): number
+	local ok, budget = pcall(function()
+		return DataStoreService:GetRequestBudgetForRequestType(
+			Enum.DataStoreRequestType.UpdateAsync
+		)
+	end)
+	if ok and type(budget) == "number" then
+		return budget
+	end
+	return math.huge
+end
+
+-- Returns: ("acquired" | "locked" | "api_disabled" | "error", rawData?)
+local function loadAndLockWithRetry(userId: number): (string, any)
 	local store = acquireDataStore()
 	if not store then
-		return false, nil
+		return (if not dataStoreAvailable then "api_disabled" else "error"), nil
 	end
 
 	local key = getDataKey(userId)
-	for attempt = 1, MAX_RETRIES do
-		local ok, result = pcall(function()
-			return store:GetAsync(key)
-		end)
-		if ok then
-			return true, result
-		end
+	local lastStatus = "error"
 
-		local errStr = tostring(result)
-		if isApiDisabledError(errStr) then
-			dataStoreAvailable = false
-			warnFallbackOnce(errStr)
-			return false, nil
+	for attempt = 1, MAX_RETRIES do
+		local status: "acquired" | "locked" = "locked"
+		local loadedData: any = nil
+
+		local ok, err = pcall(function()
+			store:UpdateAsync(key, function(raw: any)
+				local tryStatus, envelope, existingData =
+					SessionDataLogic.TryAcquireLock(raw, SERVER_SESSION_ID, os.time())
+				status = tryStatus
+				if tryStatus == "acquired" and envelope then
+					loadedData = existingData
+					return envelope
+				end
+				return nil
+			end)
+		end)
+
+		if ok then
+			if status == "acquired" then
+				return "acquired", loadedData
+			end
+			lastStatus = "locked"
+		else
+			local errStr = tostring(err)
+			if isApiDisabledError(errStr) then
+				dataStoreAvailable = false
+				warnFallbackOnce(errStr)
+				return "api_disabled", nil
+			end
+			lastStatus = "error"
+			warn(
+				string.format(
+					"[Seraphina's Stable] Load attempt %d/%d failed for UserId %d: %s",
+					attempt,
+					MAX_RETRIES,
+					userId,
+					errStr
+				)
+			)
 		end
 
 		if attempt < MAX_RETRIES then
 			task.wait(BASE_RETRY_DELAY * (2 ^ (attempt - 1)))
-		else
-			warnFallbackOnce("load failed after retries: " .. errStr)
 		end
 	end
 
-	return false, nil
+	return lastStatus, nil
 end
 
-local function saveRawWithRetry(userId: number, payload: PlayerData): boolean
+local function saveWithRetry(userId: number, payload: PlayerData, releaseLock: boolean): boolean
 	local store = acquireDataStore()
 	if not store then
 		return false
@@ -117,11 +182,38 @@ local function saveRawWithRetry(userId: number, payload: PlayerData): boolean
 
 	local key = getDataKey(userId)
 	for attempt = 1, MAX_RETRIES do
+		local wrote = false
+		local rejectedByLock = false
+
 		local ok, err = pcall(function()
-			store:SetAsync(key, payload)
+			store:UpdateAsync(key, function(raw: any)
+				local allowed, envelope = SessionDataLogic.TransformSave(
+					raw,
+					payload,
+					SERVER_SESSION_ID,
+					os.time(),
+					releaseLock
+				)
+				if not allowed or not envelope then
+					rejectedByLock = true
+					return nil
+				end
+				wrote = true
+				return envelope
+			end)
 		end)
+
 		if ok then
-			return true
+			if rejectedByLock then
+				warn(
+					string.format(
+						"[Seraphina's Stable] Save aborted for UserId %d: session lock is held by another active server.",
+						userId
+					)
+				)
+				return false
+			end
+			return wrote
 		end
 
 		local errStr = tostring(err)
@@ -141,6 +233,44 @@ local function saveRawWithRetry(userId: number, payload: PlayerData): boolean
 					errStr
 				)
 			)
+		end
+	end
+
+	return false
+end
+
+local function releaseLockOnlyWithRetry(userId: number): boolean
+	local store = acquireDataStore()
+	if not store then
+		return false
+	end
+
+	local key = getDataKey(userId)
+	for attempt = 1, 2 do
+		local ok, err = pcall(function()
+			store:UpdateAsync(key, function(raw: any)
+				local allowed, envelope =
+					SessionDataLogic.TransformReleaseOnly(raw, SERVER_SESSION_ID)
+				if allowed and envelope then
+					return envelope
+				end
+				return nil
+			end)
+		end)
+
+		if ok then
+			return true
+		end
+
+		local errStr = tostring(err)
+		if isApiDisabledError(errStr) then
+			dataStoreAvailable = false
+			warnFallbackOnce(errStr)
+			return false
+		end
+
+		if attempt < 2 then
+			task.wait(0.35)
 		end
 	end
 
@@ -176,61 +306,171 @@ function DataService.Init(
 	-- Warm up DataStore check cleanly on boot
 	acquireDataStore()
 
-	-- Periodic autosave loop
+	-- Periodic autosave loop (dirty players only, budget-aware)
 	task.spawn(function()
 		while true do
 			task.wait(Config.AUTOSAVE_INTERVAL)
 			for _, player in Players:GetPlayers() do
-				if sessionData[player.UserId] then
-					task.spawn(DataService.SavePlayer, player)
+				local meta = sessionMeta[player.UserId]
+				if sessionData[player.UserId] and meta and meta.Dirty and not meta.ReadOnly then
+					task.spawn(DataService.SavePlayer, player, {
+						Force = false,
+						ReleaseLock = false,
+					})
 				end
 			end
 		end
 	end)
 
-	-- Flush all online players on server shutdown
+	-- Flush all online players on server shutdown and release session locks
 	game:BindToClose(function()
 		local onlinePlayers = Players:GetPlayers()
 		local remaining = 0
 		for _, player in onlinePlayers do
-			if sessionData[player.UserId] then
+			local meta = sessionMeta[player.UserId]
+			if sessionData[player.UserId] and meta and not meta.ReadOnly then
 				remaining += 1
 				task.spawn(function()
-					DataService.SavePlayer(player)
+					DataService.SavePlayer(player, {
+						Force = false,
+						ReleaseLock = true,
+					})
 					remaining -= 1
 				end)
 			end
 		end
 
-		local deadline = os.clock() + SHUTDOWN_TIMEOUT
+		local timeout = if RunService:IsStudio() then STUDIO_SHUTDOWN_TIMEOUT else SHUTDOWN_TIMEOUT
+		local deadline = os.clock() + timeout
 		while remaining > 0 and os.clock() < deadline do
 			task.wait(0.1)
 		end
 	end)
 end
 
-function DataService.LoadPlayer(player: Player): PlayerData
+function DataService.LoadPlayer(player: Player): (PlayerData?, boolean)
 	local userId = player.UserId
 	local existing = sessionData[userId]
-	if existing then
-		return existing
+	local existingMeta = sessionMeta[userId]
+	if existing and existingMeta then
+		return existing, not existingMeta.ReadOnly
 	end
 
-	local _, rawData = loadRawWithRetry(userId)
-	local sanitized = EconomyLogic.SanitizePlayerData(rawData, os.time())
-	sessionData[userId] = sanitized
-	return sanitized
+	local status, rawData = loadAndLockWithRetry(userId)
+
+	if status == "acquired" then
+		local sanitized = EconomyLogic.SanitizePlayerData(rawData, os.time())
+		sessionData[userId] = sanitized
+		sessionMeta[userId] = {
+			LoadSucceeded = true,
+			ReadOnly = false,
+			Dirty = rawData == nil,
+			HasLock = true,
+		}
+		return sanitized, true
+	end
+
+	if status == "api_disabled" then
+		local sanitized = EconomyLogic.SanitizePlayerData(nil, os.time())
+		sessionData[userId] = sanitized
+		sessionMeta[userId] = {
+			LoadSucceeded = true,
+			ReadOnly = false,
+			Dirty = false,
+			HasLock = false,
+		}
+		return sanitized, true
+	end
+
+	-- Transient error or active lock held by another server: NEVER allow overwriting real data!
+	sessionMeta[userId] = {
+		LoadSucceeded = false,
+		ReadOnly = true,
+		Dirty = false,
+		HasLock = false,
+	}
+
+	if RunService:IsStudio() then
+		warnFallbackOnce("Studio read-only fallback after status=" .. status)
+		local sanitized = EconomyLogic.SanitizePlayerData(nil, os.time())
+		sessionData[userId] = sanitized
+		return sanitized, true
+	end
+
+	warn(
+		string.format(
+			"[Seraphina's Stable] Refusing to start writable session for UserId %d (status=%s) to prevent data loss.",
+			userId,
+			status
+		)
+	)
+	return nil, false
 end
 
 function DataService.GetData(player: Player): PlayerData?
 	return sessionData[player.UserId]
 end
 
-function DataService.SavePlayer(player: Player): boolean
+function DataService.MarkDirty(player: Player)
+	local meta = sessionMeta[player.UserId]
+	if meta and not meta.ReadOnly then
+		meta.Dirty = true
+	end
+end
+
+function DataService.SavePlayer(player: Player, options: SaveOptions?): boolean
 	local userId = player.UserId
 	local data = sessionData[userId]
-	if not data then
+	local meta = sessionMeta[userId]
+	if not data or not meta or meta.ReadOnly then
 		return false
+	end
+
+	local force = options ~= nil and options.Force == true
+	local releaseLock = options ~= nil and options.ReleaseLock == true
+
+	if not dataStoreAvailable then
+		if releaseLock then
+			meta.HasLock = false
+		end
+		return false
+	end
+
+	-- Skip clean saves unless explicitly forced or releasing lock
+	if not force and not releaseLock and not meta.Dirty then
+		return true
+	end
+
+	-- If leaving with clean data and an active lock, release the lock without rewriting data
+	if releaseLock and not force and not meta.Dirty then
+		if not meta.HasLock then
+			return true
+		end
+		if savingLocks[userId] then
+			return false
+		end
+		savingLocks[userId] = true
+		local released = releaseLockOnlyWithRetry(userId)
+		if released then
+			meta.HasLock = false
+		end
+		savingLocks[userId] = nil
+		return released
+	end
+
+	-- Respect UpdateAsync request budget during periodic autosaves
+	if not releaseLock and not force then
+		local budget = getUpdateBudget()
+		if budget < MIN_AUTOSAVE_BUDGET then
+			warn(
+				string.format(
+					"[Seraphina's Stable] Skipping autosave for UserId %d (UpdateAsync budget=%d).",
+					userId,
+					budget
+				)
+			)
+			return false
+		end
 	end
 
 	if savingLocks[userId] then
@@ -239,25 +479,44 @@ function DataService.SavePlayer(player: Player): boolean
 	savingLocks[userId] = true
 
 	data.LastSavedAt = os.time()
-	local saved = false
-	if dataStoreAvailable then
-		saved = saveRawWithRetry(userId, data)
+	local saved = saveWithRetry(userId, data, releaseLock)
+	if saved then
+		meta.Dirty = false
+		if releaseLock then
+			meta.HasLock = false
+		end
 	end
 
 	savingLocks[userId] = nil
 	return saved
 end
 
+function DataService.ReleaseWithoutSaving(player: Player)
+	local userId = player.UserId
+	local meta = sessionMeta[userId]
+	if meta and meta.HasLock and dataStoreAvailable then
+		releaseLockOnlyWithRetry(userId)
+	end
+	sessionData[userId] = nil
+	sessionMeta[userId] = nil
+	savingLocks[userId] = nil
+end
+
 function DataService.RemovePlayer(player: Player)
 	local userId = player.UserId
-	if sessionData[userId] then
+	local meta = sessionMeta[userId]
+	if sessionData[userId] and meta and not meta.ReadOnly then
 		local waitDeadline = os.clock() + 3
 		while savingLocks[userId] and os.clock() < waitDeadline do
 			task.wait(0.05)
 		end
-		DataService.SavePlayer(player)
+		DataService.SavePlayer(player, {
+			Force = false,
+			ReleaseLock = true,
+		})
 	end
 	sessionData[userId] = nil
+	sessionMeta[userId] = nil
 	savingLocks[userId] = nil
 end
 

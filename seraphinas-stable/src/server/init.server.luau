@@ -2,6 +2,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 
@@ -71,9 +72,18 @@ end)
 
 local function onPlayerAdded(player: Player)
 	local userId = player.UserId
-	local data = DataService.LoadPlayer(player)
+	local data, ok = DataService.LoadPlayer(player)
+	if not ok or not data then
+		if player.Parent == Players and not RunService:IsStudio() then
+			player:Kick(
+				"We couldn't load your stable safely right now. Please rejoin in a moment so your horses stay protected!"
+			)
+		end
+		return
+	end
+
 	if player.Parent ~= Players then
-		DataService.RemovePlayer(player)
+		DataService.ReleaseWithoutSaving(player)
 		return
 	end
 

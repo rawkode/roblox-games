@@ -567,6 +567,7 @@ local function handleClaimStarter(player: Player, arg1: any, arg2: any)
 	table.insert(data.Horses, horseRecord)
 	data.HasClaimedStarter = true
 	data.ActiveHorseId = horseRecord.Id
+	dataServiceRef.MarkDirty(player)
 
 	HorseService.SpawnSingleHorse(player, horseRecord)
 	dataServiceRef.SyncClient(player)
@@ -594,6 +595,7 @@ local function handleRenameHorse(player: Player, payload: any)
 
 	local newName = HorseService.FilterHorseName(player, payload.Name, horse.Name)
 	horse.Name = newName
+	dataServiceRef.MarkDirty(player)
 
 	local model = HorseService.GetHorseModel(horseId)
 	if model then
@@ -647,6 +649,7 @@ local function handleSetHorseLocation(player: Player, payload: any)
 	end
 
 	horse.Location = targetLocation :: HorseLocation
+	dataServiceRef.MarkDirty(player)
 	tempAnims[horseId] = nil
 
 	local plot = plotServiceRef.GetPlayerPlot(player)

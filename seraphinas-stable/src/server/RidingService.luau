@@ -259,7 +259,10 @@ local function handleMountHorse(player: Player, payload: any)
 		return
 	end
 
-	data.ActiveHorseId = horseId
+	if data.ActiveHorseId ~= horseId then
+		data.ActiveHorseId = horseId
+		dataServiceRef.MarkDirty(player)
+	end
 	mountedByPlayer[player.UserId] = horseId
 	riderByHorse[horseId] = player.UserId
 
@@ -382,7 +385,10 @@ local function handleWhistleHorse(player: Player, payload: any)
 		horseServiceRef.PauseWander(targetHorse.Id)
 	end
 
-	data.ActiveHorseId = targetHorse.Id
+	if data.ActiveHorseId ~= targetHorse.Id then
+		data.ActiveHorseId = targetHorse.Id
+		dataServiceRef.MarkDirty(player)
+	end
 
 	if remotesRef then
 		remotesRef.CareFX:FireAllClients({

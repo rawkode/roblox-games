@@ -157,6 +157,7 @@ local function performCareInternal(
 			if ownerHorse then
 				ownerHorse.Stats.Happiness =
 					clampStat(ownerHorse.Stats.Happiness + NON_OWNER_PET_HAPPINESS)
+				dataServiceRef.MarkDirty(ownerPlayer)
 				HorseBuilder.SyncAttributes(model, ownerHorse)
 				HorseBuilder.ApplyCareVisuals(model, ownerHorse.Stats)
 				HorseBuilder.UpdateOverhead(model, ownerHorse)
@@ -244,6 +245,7 @@ local function performCareInternal(
 
 	horseData.Stats = result.Stats
 	data.Coins += result.CoinReward
+	dataServiceRef.MarkDirty(player)
 
 	local cdDuration = Config.CARE_COOLDOWNS[action] or 3
 	setCooldown(player.UserId, horseId, action, cdDuration)
@@ -408,6 +410,7 @@ local function startDecayLoop()
 					end
 				end
 
+				dataServiceRef.MarkDirty(player)
 				dataServiceRef.SyncClient(player)
 			end
 		end
