@@ -137,18 +137,25 @@ local function createPart(
 	return part
 end
 
-local function createSpecialPart(
+local function createWedgePart(
 	name: string,
 	size: Vector3,
 	color: Color3,
 	material: Enum.Material?,
-	meshType: Enum.MeshType,
 	parent: Instance
-): Part
-	local part = createPart(name, size, color, material, Enum.PartType.Block, parent)
-	local mesh = Instance.new("SpecialMesh")
-	mesh.MeshType = meshType
-	mesh.Parent = part
+): WedgePart
+	local part = Instance.new("WedgePart")
+	part.Name = name
+	part.Size = size
+	part.Color = color
+	part.Material = material or Enum.Material.SmoothPlastic
+	part.TopSurface = Enum.SurfaceType.Smooth
+	part.BottomSurface = Enum.SurfaceType.Smooth
+	part.CastShadow = true
+	part.Anchored = false
+	part.CanCollide = false
+	part.Massless = true
+	part.Parent = parent
 	return part
 end
 
@@ -476,174 +483,200 @@ local function buildMarkings(
 	local secondary = rgbToColor3(coat.SecondaryColor)
 
 	if marking.Id == "white_socks" then
-		local sockHeight = lowerLen * 0.56
+		local sockHeight = lowerLen * 0.62
 		for prefix, lowerLeg in lowerLegs do
 			local sock = createPart(
 				prefix .. "_Sock",
-				Vector3.new(legThick * 0.96, sockHeight, legThick * 0.96),
+				Vector3.new(legThick * 0.66, sockHeight, legThick * 0.70),
 				accent,
 				Enum.Material.SmoothPlastic,
 				Enum.PartType.Block,
 				folder
 			)
-			local mesh = Instance.new("SpecialMesh")
-			mesh.MeshType = Enum.MeshType.Cylinder
-			mesh.Parent = sock
-			-- Cylinder axis is X, rotate around Z so it runs along Y
-			local sizeCopy = sock.Size
-			sock.Size = Vector3.new(sizeCopy.Y, sizeCopy.X, sizeCopy.Z)
-			weldParts(
-				lowerLeg,
-				sock,
-				CFrame.new(0, -lowerLen * 0.22, 0) * CFrame.Angles(0, 0, math.rad(90))
-			)
+			weldParts(lowerLeg, sock, CFrame.new(0, -lowerLen * 0.20, 0))
 		end
 	elseif marking.Id == "face_blaze" then
-		local blaze = createSpecialPart(
+		local blaze = createPart(
 			"FaceBlaze",
-			Vector3.new(headW * 0.30, headH * 0.72, headLen * 0.14),
+			Vector3.new(headW * 0.28, headH * 0.42, 0.06),
 			accent,
 			Enum.Material.SmoothPlastic,
-			Enum.MeshType.Sphere,
+			Enum.PartType.Block,
+			folder
+		)
+		weldParts(head, blaze, CFrame.new(0, headH * 0.06, -headLen * 0.23))
+
+		local bridgeBlaze = createWedgePart(
+			"FaceBridgeBlaze",
+			Vector3.new(headW * 0.22, headH * 0.44, headLen * 0.56),
+			accent,
+			Enum.Material.SmoothPlastic,
+			folder
+		)
+		weldParts(head, bridgeBlaze, CFrame.new(0, headH * 0.09, -headLen * 0.39))
+
+		local snip = createPart(
+			"FaceSnip",
+			Vector3.new(headW * 0.24, headH * 0.16, 0.06),
+			accent,
+			Enum.Material.SmoothPlastic,
+			Enum.PartType.Block,
+			folder
+		)
+		weldParts(head, snip, CFrame.new(0, -headH * 0.14, -headLen * 0.70))
+	elseif marking.Id == "pinto_patches" then
+		local patchSpecs = {
+			{
+				parent = torso,
+				size = Vector3.new(0.05, bodyH * 0.52, bodyLen * 0.22),
+				cf = CFrame.new(bodyW * 0.47, bodyH * 0.08, -bodyLen * 0.04),
+			},
+			{
+				parent = torso,
+				size = Vector3.new(0.05, bodyH * 0.44, bodyLen * 0.20),
+				cf = CFrame.new(-bodyW * 0.47, bodyH * 0.12, bodyLen * 0.10),
+			},
+			{
+				parent = chest,
+				size = Vector3.new(0.05, bodyH * 0.36, bodyLen * 0.16),
+				cf = CFrame.new(-bodyW * 0.45, bodyH * 0.02, -0.02),
+			},
+			{
+				parent = rump,
+				size = Vector3.new(0.05, bodyH * 0.42, bodyLen * 0.18),
+				cf = CFrame.new(bodyW * 0.46, bodyH * 0.08, 0.02),
+			},
+			{
+				parent = neck,
+				size = Vector3.new(0.05, neckLen * 0.32, bodyW * 0.34),
+				cf = CFrame.new(bodyW * 0.22, neckLen * 0.05, -0.02),
+			},
+		}
+		for i, info in patchSpecs do
+			local p = createPart(
+				"PintoPatch_" .. i,
+				info.size,
+				accent,
+				Enum.Material.SmoothPlastic,
+				Enum.PartType.Block,
+				folder
+			)
+			weldParts(info.parent, p, info.cf)
+		end
+
+		local flankWedge = createWedgePart(
+			"PintoFlankWedge",
+			Vector3.new(0.05, bodyH * 0.28, bodyLen * 0.16),
+			accent,
+			Enum.Material.SmoothPlastic,
 			folder
 		)
 		weldParts(
-			head,
-			blaze,
-			CFrame.new(0, -headH * 0.04, -headLen * 0.45) * CFrame.Angles(math.rad(14), 0, 0)
+			torso,
+			flankWedge,
+			CFrame.new(bodyW * 0.47, -bodyH * 0.18, bodyLen * 0.06) * CFrame.Angles(math.pi, 0, 0)
 		)
-		local snip = createSpecialPart(
-			"FaceSnip",
-			Vector3.new(headW * 0.26, headH * 0.22, headLen * 0.18),
-			accent,
-			Enum.Material.SmoothPlastic,
-			Enum.MeshType.Sphere,
-			folder
-		)
-		weldParts(head, snip, CFrame.new(0, -headH * 0.30, -headLen * 0.66))
-	elseif marking.Id == "pinto_patches" then
-		local patches = {
-			{
-				torso,
-				Vector3.new(bodyW * 0.48, bodyH * 0.62, bodyLen * 0.30),
-				CFrame.new(bodyW * 0.30, bodyH * 0.08, -bodyLen * 0.04),
-			},
-			{
-				torso,
-				Vector3.new(bodyW * 0.44, bodyH * 0.52, bodyLen * 0.26),
-				CFrame.new(-bodyW * 0.32, bodyH * 0.14, bodyLen * 0.14),
-			},
-			{
-				chest,
-				Vector3.new(bodyW * 0.45, bodyH * 0.45, bodyLen * 0.16),
-				CFrame.new(-bodyW * 0.18, 0.05, -bodyLen * 0.14),
-			},
-			{
-				rump,
-				Vector3.new(bodyW * 0.50, bodyH * 0.48, bodyLen * 0.18),
-				CFrame.new(bodyW * 0.16, 0.10, bodyLen * 0.12),
-			},
-			{
-				neck,
-				Vector3.new(bodyW * 0.36, neckLen * 0.42, bodyW * 0.46),
-				CFrame.new(bodyW * 0.14, 0, -0.02),
-			},
-		}
-		for i, info in patches do
-			local p = createSpecialPart(
-				"PintoPatch_" .. i,
-				info[2] :: Vector3,
-				accent,
-				Enum.Material.SmoothPlastic,
-				Enum.MeshType.Sphere,
-				folder
-			)
-			weldParts(info[1] :: BasePart, p, info[3] :: CFrame)
-		end
 	elseif marking.Id == "appaloosa_spots" then
-		local blanket = createSpecialPart(
+		local blanket = createPart(
 			"AppaloosaBlanket",
-			Vector3.new(bodyW * 1.03, bodyH * 0.72, bodyLen * 0.40),
+			Vector3.new(bodyW * 0.94, bodyH * 0.56, bodyLen * 0.30),
 			Color3.fromRGB(244, 240, 232),
 			Enum.Material.SmoothPlastic,
-			Enum.MeshType.Sphere,
+			Enum.PartType.Block,
 			folder
 		)
-		weldParts(torso, blanket, CFrame.new(0, bodyH * 0.18, bodyLen * 0.24))
+		weldParts(rump, blanket, CFrame.new(0, bodyH * 0.14, 0.02))
 
 		local spotColor = if coat.Id == "snow_white" then accent else secondary
 		local offsets = {
-			{ -0.26, 0.30, 0.20, 0.22 },
-			{ 0.24, 0.24, 0.28, 0.20 },
-			{ -0.06, 0.36, 0.34, 0.18 },
-			{ 0.38, 0.12, 0.16, 0.19 },
-			{ -0.36, 0.16, 0.32, 0.17 },
-			{ 0.10, 0.20, 0.42, 0.20 },
-			{ -0.18, 0.10, 0.12, 0.15 },
-			{ 0.32, 0.04, 0.34, 0.16 },
+			{ 0.47, 0.18, -0.08, 0.14 },
+			{ 0.47, 0.02, 0.06, 0.12 },
+			{ 0.47, 0.26, 0.10, 0.11 },
+			{ -0.47, 0.16, -0.05, 0.13 },
+			{ -0.47, 0.04, 0.08, 0.11 },
+			{ -0.47, 0.28, 0.02, 0.12 },
+			{ 0.20, 0.43, 0.02, 0.11 },
+			{ -0.18, 0.43, -0.04, 0.12 },
 		}
 		for i, o in offsets do
-			local d = o[4] * bodyW
-			local spot = createSpecialPart(
+			local sz = o[4] * bodyW
+			local isTop = math.abs(o[1]) < 0.35
+			local size = if isTop then Vector3.new(sz, 0.04, sz) else Vector3.new(0.04, sz, sz)
+			local spot = createPart(
 				"AppaloosaSpot_" .. i,
-				Vector3.new(d, d * 0.85, d * 0.95),
+				size,
 				spotColor,
 				Enum.Material.SmoothPlastic,
-				Enum.MeshType.Sphere,
+				Enum.PartType.Block,
 				folder
 			)
-			weldParts(torso, spot, CFrame.new(o[1] * bodyW, o[2] * bodyH, o[3] * bodyLen))
+			weldParts(
+				rump,
+				spot,
+				CFrame.new(o[1] * bodyW, o[2] * bodyH, o[3] * bodyLen)
+					* (
+						if isTop
+							then CFrame.Angles(0, math.rad(45), 0)
+							else CFrame.Angles(math.rad(45), 0, 0)
+					)
+			)
 		end
 	elseif marking.Id == "dapples" then
-		local dappleColor = lerpColor(rgbToColor3(coat.Color), accent, 0.72)
+		local dappleColor = lerpColor(rgbToColor3(coat.Color), accent, 0.68)
 		local offsets = {
-			{ 0.47, 0.12, -0.14 },
-			{ 0.48, -0.04, 0.08 },
-			{ 0.45, 0.18, 0.24 },
-			{ -0.47, 0.10, -0.10 },
-			{ -0.48, -0.06, 0.12 },
-			{ -0.45, 0.16, 0.26 },
-			{ 0.32, 0.30, 0.02 },
-			{ -0.30, 0.28, 0.06 },
-			{ 0.36, 0.22, -0.26 },
-			{ -0.36, 0.20, -0.24 },
+			{ 0.475, 0.14, -0.14 },
+			{ 0.475, -0.02, 0.04 },
+			{ 0.475, 0.16, 0.18 },
+			{ -0.475, 0.12, -0.10 },
+			{ -0.475, -0.04, 0.08 },
+			{ -0.475, 0.18, 0.20 },
+			{ 0.475, -0.14, -0.04 },
+			{ -0.475, -0.12, -0.02 },
 		}
 		for i, o in offsets do
-			local d = bodyW * 0.18
-			local dapple = createSpecialPart(
+			local d = bodyW * 0.13
+			local dapple = createPart(
 				"Dapple_" .. i,
-				Vector3.new(d * 0.7, d, d * 1.15),
+				Vector3.new(0.04, d, d),
 				dappleColor,
 				Enum.Material.SmoothPlastic,
-				Enum.MeshType.Sphere,
+				Enum.PartType.Block,
 				folder
 			)
-			weldParts(torso, dapple, CFrame.new(o[1] * bodyW, o[2] * bodyH, o[3] * bodyLen))
+			weldParts(
+				torso,
+				dapple,
+				CFrame.new(o[1] * bodyW, o[2] * bodyH, o[3] * bodyLen)
+					* CFrame.Angles(math.rad(45), 0, 0)
+			)
 		end
 	elseif marking.Id == "starry_shimmer" then
 		local starOffsets = {
-			{ 0.47, 0.22, 0.16, 0.13 },
-			{ 0.48, 0.06, 0.28, 0.10 },
-			{ 0.46, 0.28, 0.34, 0.11 },
-			{ 0.45, 0.16, -0.18, 0.09 },
-			{ -0.47, 0.20, 0.20, 0.13 },
-			{ -0.48, 0.04, 0.30, 0.10 },
-			{ -0.46, 0.28, 0.36, 0.11 },
-			{ -0.45, 0.14, -0.14, 0.09 },
-			{ 0.18, 0.46, 0.26, 0.10 },
-			{ -0.16, 0.46, 0.32, 0.10 },
+			{ 0.47, 0.22, 0.16, 0.11 },
+			{ 0.47, 0.04, 0.24, 0.09 },
+			{ 0.47, 0.28, 0.30, 0.10 },
+			{ 0.47, 0.12, -0.16, 0.08 },
+			{ -0.47, 0.20, 0.20, 0.11 },
+			{ -0.47, 0.02, 0.26, 0.09 },
+			{ -0.47, 0.26, 0.32, 0.10 },
+			{ -0.47, 0.12, -0.12, 0.08 },
 		}
 		for i, o in starOffsets do
 			local sz = o[4] * bodyW
-			local star = createSpecialPart(
+			local star = createPart(
 				"StarMark_" .. i,
-				Vector3.new(sz, sz, sz),
+				Vector3.new(0.04, sz, sz),
 				accent,
 				Enum.Material.Neon,
-				Enum.MeshType.Sphere,
+				Enum.PartType.Block,
 				folder
 			)
-			weldParts(torso, star, CFrame.new(o[1] * bodyW, o[2] * bodyH, o[3] * bodyLen))
+			weldParts(
+				torso,
+				star,
+				CFrame.new(o[1] * bodyW, o[2] * bodyH, o[3] * bodyLen)
+					* CFrame.Angles(math.rad(45), 0, 0)
+			)
 		end
 	end
 end
@@ -671,147 +704,149 @@ local function buildTackAndAccessories(
 	local defaultBlanket = rgbToColor3(HorseCatalog.TackColorsById.ebony.Color)
 	local defaultBridle = rgbToColor3(HorseCatalog.TackColorsById.saddle_brown.Color)
 
-	-- Saddle Blanket
+	-- Saddle Blanket (fitted snugly over beveled barrel)
 	local blanket = createPart(
 		"Blanket",
-		Vector3.new(bodyW * 1.08, bodyH * 0.62, bodyLen * 0.34),
+		Vector3.new(bodyW * 1.02, bodyH * 0.56, bodyLen * 0.36),
 		defaultBlanket,
 		Enum.Material.Fabric,
 		Enum.PartType.Block,
 		tackFolder
 	)
 	blanket:SetAttribute("TackSlot", "Blanket")
-	weldParts(torso, blanket, CFrame.new(0, bodyH * 0.24, 0.04))
+	weldParts(torso, blanket, CFrame.new(0, bodyH * 0.20, 0.02))
 
 	local blanketTrim = createPart(
 		"BlanketTrim",
-		Vector3.new(bodyW * 1.10, 0.10, bodyLen * 0.355),
+		Vector3.new(bodyW * 1.04, 0.08, bodyLen * 0.375),
 		Color3.fromRGB(246, 224, 152),
 		Enum.Material.SmoothPlastic,
 		Enum.PartType.Block,
 		tackFolder
 	)
-	weldParts(torso, blanketTrim, CFrame.new(0, bodyH * -0.05, 0.04))
+	weldParts(torso, blanketTrim, CFrame.new(0, bodyH * -0.06, 0.02))
 
-	-- Saddle
+	-- Saddle (sculpted pommel & cantle wedges instead of spheres)
 	local saddle = createPart(
 		"Saddle",
-		Vector3.new(bodyW * 0.96, 0.26, bodyLen * 0.26),
+		Vector3.new(bodyW * 0.90, 0.20, bodyLen * 0.26),
 		defaultSaddle,
 		Enum.Material.Leather,
 		Enum.PartType.Block,
 		tackFolder
 	)
 	saddle:SetAttribute("TackSlot", "Saddle")
-	weldParts(torso, saddle, CFrame.new(0, bodyH * 0.56, 0.04))
+	weldParts(torso, saddle, CFrame.new(0, bodyH * 0.49, 0.02))
 
 	local saddleFlapL = createPart(
 		"SaddleFlapL",
-		Vector3.new(0.14, bodyH * 0.44, bodyLen * 0.20),
+		Vector3.new(0.11, bodyH * 0.44, bodyLen * 0.20),
 		defaultSaddle,
 		Enum.Material.Leather,
 		Enum.PartType.Block,
 		tackFolder
 	)
 	saddleFlapL:SetAttribute("TackSlot", "Saddle")
-	weldParts(torso, saddleFlapL, CFrame.new(-bodyW * 0.52, bodyH * 0.28, 0.02))
+	weldParts(torso, saddleFlapL, CFrame.new(-bodyW * 0.49, bodyH * 0.24, 0.02))
 
 	local saddleFlapR = createPart(
 		"SaddleFlapR",
-		Vector3.new(0.14, bodyH * 0.44, bodyLen * 0.20),
+		Vector3.new(0.11, bodyH * 0.44, bodyLen * 0.20),
 		defaultSaddle,
 		Enum.Material.Leather,
 		Enum.PartType.Block,
 		tackFolder
 	)
 	saddleFlapR:SetAttribute("TackSlot", "Saddle")
-	weldParts(torso, saddleFlapR, CFrame.new(bodyW * 0.52, bodyH * 0.28, 0.02))
+	weldParts(torso, saddleFlapR, CFrame.new(bodyW * 0.49, bodyH * 0.24, 0.02))
 
-	local pommel = createSpecialPart(
+	local pommel = createWedgePart(
 		"SaddlePommel",
-		Vector3.new(bodyW * 0.72, 0.30, 0.24),
+		Vector3.new(bodyW * 0.68, 0.24, 0.24),
 		defaultSaddle,
 		Enum.Material.Leather,
-		Enum.MeshType.Sphere,
 		tackFolder
 	)
 	pommel:SetAttribute("TackSlot", "Saddle")
-	weldParts(torso, pommel, CFrame.new(0, bodyH * 0.64, -bodyLen * 0.11))
+	weldParts(
+		torso,
+		pommel,
+		CFrame.new(0, bodyH * 0.56, -bodyLen * 0.09) * CFrame.Angles(0, math.pi, 0)
+	)
 
-	local cantle = createSpecialPart(
+	local cantle = createWedgePart(
 		"SaddleCantle",
-		Vector3.new(bodyW * 0.76, 0.32, 0.22),
+		Vector3.new(bodyW * 0.72, 0.26, 0.24),
 		defaultSaddle,
 		Enum.Material.Leather,
-		Enum.MeshType.Sphere,
 		tackFolder
 	)
 	cantle:SetAttribute("TackSlot", "Saddle")
-	weldParts(torso, cantle, CFrame.new(0, bodyH * 0.66, bodyLen * 0.18))
+	weldParts(torso, cantle, CFrame.new(0, bodyH * 0.58, bodyLen * 0.13))
 
 	local girth = createPart(
 		"SaddleGirth",
-		Vector3.new(bodyW * 1.07, 0.14, 0.22),
+		Vector3.new(bodyW * 1.00, 0.12, 0.20),
 		defaultSaddle,
 		Enum.Material.Leather,
 		Enum.PartType.Block,
 		tackFolder
 	)
 	girth:SetAttribute("TackSlot", "Saddle")
-	weldParts(torso, girth, CFrame.new(0, -bodyH * 0.47, -bodyLen * 0.06))
+	weldParts(torso, girth, CFrame.new(0, -bodyH * 0.41, -bodyLen * 0.06))
 
 	for _, side in { -1, 1 } do
 		local tag = if side < 0 then "L" else "R"
 		local strap = createPart(
 			"StirrupStrap" .. tag,
-			Vector3.new(0.07, bodyH * 0.48, 0.09),
+			Vector3.new(0.06, bodyH * 0.48, 0.08),
 			defaultSaddle,
 			Enum.Material.Leather,
 			Enum.PartType.Block,
 			tackFolder
 		)
 		strap:SetAttribute("TackSlot", "Saddle")
-		weldParts(torso, strap, CFrame.new(side * bodyW * 0.56, bodyH * 0.05, -0.02))
+		weldParts(torso, strap, CFrame.new(side * bodyW * 0.52, bodyH * 0.04, -0.02))
 
 		local iron = createPart(
 			"StirrupIron" .. tag,
-			Vector3.new(0.09, 0.22, 0.24),
+			Vector3.new(0.08, 0.20, 0.22),
 			Color3.fromRGB(214, 218, 224),
 			Enum.Material.Metal,
 			Enum.PartType.Block,
 			tackFolder
 		)
-		weldParts(torso, iron, CFrame.new(side * bodyW * 0.57, -bodyH * 0.19, -0.02))
+		weldParts(torso, iron, CFrame.new(side * bodyW * 0.53, -bodyH * 0.20, -0.02))
 	end
 
-	-- Bridle
+	-- Bridle (fitted to sculpted Head & NasalBridge)
 	local noseband = createPart(
 		"BridleNoseband",
-		Vector3.new(headW * 0.96, 0.10, headLen * 0.16),
+		Vector3.new(headW * 0.68, 0.08, headLen * 0.09),
 		defaultBridle,
 		Enum.Material.Leather,
 		Enum.PartType.Block,
 		tackFolder
 	)
 	noseband:SetAttribute("TackSlot", "Bridle")
-	weldParts(head, noseband, CFrame.new(0, -headH * 0.20, -headLen * 0.42))
+	weldParts(head, noseband, CFrame.new(0, -headH * 0.14, -headLen * 0.46))
 
 	local browband = createPart(
 		"BridleBrowband",
-		Vector3.new(headW * 1.06, 0.10, 0.10),
+		Vector3.new(headW * 0.96, 0.08, 0.08),
 		defaultBridle,
 		Enum.Material.Leather,
 		Enum.PartType.Block,
 		tackFolder
 	)
 	browband:SetAttribute("TackSlot", "Bridle")
-	weldParts(head, browband, CFrame.new(0, headH * 0.30, -headLen * 0.24))
+	weldParts(head, browband, CFrame.new(0, headH * 0.24, -headLen * 0.21))
 
 	for _, side in { -1, 1 } do
 		local tag = if side < 0 then "L" else "R"
 		local cheek = createPart(
 			"BridleCheek" .. tag,
-			Vector3.new(0.08, headH * 0.56, 0.09),
+			Vector3.new(0.06, headH * 0.08, headLen * 0.44),
 			defaultBridle,
 			Enum.Material.Leather,
 			Enum.PartType.Block,
@@ -821,23 +856,28 @@ local function buildTackAndAccessories(
 		weldParts(
 			head,
 			cheek,
-			CFrame.new(side * headW * 0.50, 0.04, -headLen * 0.24)
+			CFrame.new(side * headW * 0.36, -headH * 0.02, -headLen * 0.32)
 				* CFrame.Angles(math.rad(-26), 0, 0)
 		)
 
-		local bitRing = createSpecialPart(
+		local bitRing = createPart(
 			"BridleBit" .. tag,
-			Vector3.new(0.10, 0.20, 0.20),
+			Vector3.new(0.07, 0.16, 0.16),
 			Color3.fromRGB(232, 212, 148),
 			Enum.Material.Metal,
-			Enum.MeshType.Sphere,
+			Enum.PartType.Block,
 			tackFolder
 		)
-		weldParts(head, bitRing, CFrame.new(side * headW * 0.48, -headH * 0.26, -headLen * 0.46))
+		weldParts(
+			head,
+			bitRing,
+			CFrame.new(side * headW * 0.30, -headH * 0.18, -headLen * 0.56)
+				* CFrame.Angles(math.rad(45), 0, 0)
+		)
 
 		local rein = createPart(
 			"BridleRein" .. tag,
-			Vector3.new(0.06, 0.06, neckLen * 1.15),
+			Vector3.new(0.05, 0.05, neckLen * 1.12),
 			defaultBridle,
 			Enum.Material.Leather,
 			Enum.PartType.Block,
@@ -847,7 +887,8 @@ local function buildTackAndAccessories(
 		weldParts(
 			neck,
 			rein,
-			CFrame.new(side * bodyW * 0.30, 0.14, -0.05) * CFrame.Angles(math.rad(-18), 0, 0)
+			CFrame.new(side * bodyW * 0.26, neckLen * 0.20, -0.02)
+				* CFrame.Angles(math.rad(-22), 0, 0)
 		)
 	end
 
@@ -861,7 +902,7 @@ local function buildTackAndAccessories(
 		part.Transparency = 1
 	end
 
-	-- 1. mane_bows
+	-- 1. mane_bows (sculpted ribbon bows, zero spheres)
 	local bowsFolder = Instance.new("Folder")
 	bowsFolder.Name = "Acc_mane_bows"
 	bowsFolder.Parent = accRoot
@@ -872,48 +913,48 @@ local function buildTackAndAccessories(
 	}
 	for i = 1, 3 do
 		local c = bowColors[i]
-		local yOff = neckLen * (0.28 - (i - 1) * 0.28)
-		local zOff = bodyW * 0.26 * maneThick
-		local bowCenter = createSpecialPart(
+		local yOff = neckLen * (0.42 - (i - 1) * 0.28)
+		local zOff = bodyW * 0.28 * maneThick
+		local bowCenter = createPart(
 			"ManeBowCenter_" .. i,
-			Vector3.new(0.20, 0.18, 0.18),
+			Vector3.new(0.14, 0.14, 0.14),
 			c,
 			Enum.Material.SmoothPlastic,
-			Enum.MeshType.Sphere,
+			Enum.PartType.Block,
 			bowsFolder
 		)
 		registerAccPart(bowCenter, 0)
-		weldParts(neck, bowCenter, CFrame.new(0, yOff, zOff))
+		weldParts(neck, bowCenter, CFrame.new(0.08, yOff, zOff))
 
 		for _, side in { -1, 1 } do
-			local loop = createSpecialPart(
+			local wing = createWedgePart(
 				"ManeBowLoop_" .. i .. "_" .. (if side < 0 then "L" else "R"),
-				Vector3.new(0.26, 0.18, 0.12),
+				Vector3.new(0.10, 0.18, 0.24),
 				c,
 				Enum.Material.SmoothPlastic,
-				Enum.MeshType.Sphere,
 				bowsFolder
 			)
-			registerAccPart(loop, 0)
+			registerAccPart(wing, 0)
 			weldParts(
 				neck,
-				loop,
-				CFrame.new(side * 0.18, yOff, zOff) * CFrame.Angles(0, 0, math.rad(side * 16))
+				wing,
+				CFrame.new(0.08 + side * 0.16, yOff, zOff)
+					* CFrame.Angles(0, math.rad(side * 90), math.rad(side * 12))
 			)
 		end
 	end
-	local tailBow = createSpecialPart(
+	local tailBow = createPart(
 		"TailBow",
-		Vector3.new(0.46, 0.26, 0.22),
+		Vector3.new(0.38, 0.18, 0.14),
 		Color3.fromRGB(252, 158, 196),
 		Enum.Material.SmoothPlastic,
-		Enum.MeshType.Sphere,
+		Enum.PartType.Block,
 		bowsFolder
 	)
 	registerAccPart(tailBow, 0)
-	weldParts(tailRoot, tailBow, CFrame.new(0, -0.10, 0.16))
+	weldParts(tailRoot, tailBow, CFrame.new(0, -0.06, 0.16))
 
-	-- 2. flower_crown
+	-- 2. flower_crown (crisp cross-petal blooms, zero spheres)
 	local crownFolder = Instance.new("Folder")
 	crownFolder.Name = "Acc_flower_crown"
 	crownFolder.Parent = accRoot
@@ -926,75 +967,80 @@ local function buildTackAndAccessories(
 	}
 	local vine = createPart(
 		"FlowerVine",
-		Vector3.new(headW * 1.12, 0.12, headW * 0.65),
+		Vector3.new(headW * 0.98, 0.10, headLen * 0.22),
 		Color3.fromRGB(108, 178, 98),
 		Enum.Material.Grass,
 		Enum.PartType.Block,
 		crownFolder
 	)
 	registerAccPart(vine, 0)
-	weldParts(head, vine, CFrame.new(0, headH * 0.48, -headLen * 0.08))
+	weldParts(head, vine, CFrame.new(0, headH * 0.40, -headLen * 0.08))
 	for i = 1, 5 do
 		local t = (i - 3) / 2
-		local bloom = createSpecialPart(
+		local bloom = createPart(
 			"Flower_" .. i,
-			Vector3.new(0.28, 0.28, 0.22),
+			Vector3.new(0.22, 0.22, 0.10),
 			flowerPalette[i],
 			Enum.Material.SmoothPlastic,
-			Enum.MeshType.Sphere,
+			Enum.PartType.Block,
 			crownFolder
 		)
 		registerAccPart(bloom, 0)
 		weldParts(
 			head,
 			bloom,
-			CFrame.new(t * headW * 0.46, headH * 0.56 + (1 - math.abs(t)) * 0.08, -headLen * 0.26)
+			CFrame.new(t * headW * 0.38, headH * 0.45 + (1 - math.abs(t)) * 0.07, -headLen * 0.19)
+				* CFrame.Angles(0, 0, math.rad(45))
 		)
-		local center = createSpecialPart(
+		local center = createPart(
 			"FlowerCenter_" .. i,
-			Vector3.new(0.11, 0.11, 0.12),
+			Vector3.new(0.09, 0.09, 0.11),
 			Color3.fromRGB(255, 206, 72),
 			Enum.Material.SmoothPlastic,
-			Enum.MeshType.Sphere,
+			Enum.PartType.Block,
 			crownFolder
 		)
 		registerAccPart(center, 0)
 		weldParts(
 			head,
 			center,
-			CFrame.new(t * headW * 0.46, headH * 0.57 + (1 - math.abs(t)) * 0.08, -headLen * 0.34)
+			CFrame.new(t * headW * 0.38, headH * 0.45 + (1 - math.abs(t)) * 0.07, -headLen * 0.22)
 		)
 	end
 
-	-- 3. starlight_ribbon
+	-- 3. starlight_ribbon (diamond-cut pendant, zero spheres)
 	local ribbonFolder = Instance.new("Folder")
 	ribbonFolder.Name = "Acc_starlight_ribbon"
 	ribbonFolder.Parent = accRoot
 	local neckCollar = createPart(
 		"StarlightCollar",
-		Vector3.new(bodyW * 0.58, 0.20, bodyW * 0.62),
+		Vector3.new(bodyW * 0.50, 0.16, bodyW * 0.62),
 		Color3.fromRGB(184, 152, 255),
 		Enum.Material.Neon,
 		Enum.PartType.Block,
 		ribbonFolder
 	)
 	registerAccPart(neckCollar, 0.12)
-	weldParts(neck, neckCollar, CFrame.new(0, -neckLen * 0.26, 0))
+	weldParts(neck, neckCollar, CFrame.new(0, -neckLen * 0.16, 0))
 
-	local pendant = createSpecialPart(
+	local pendant = createPart(
 		"StarlightPendant",
-		Vector3.new(0.28, 0.28, 0.16),
+		Vector3.new(0.22, 0.22, 0.12),
 		Color3.fromRGB(255, 240, 162),
 		Enum.Material.Neon,
-		Enum.MeshType.Sphere,
+		Enum.PartType.Block,
 		ribbonFolder
 	)
 	registerAccPart(pendant, 0)
-	weldParts(neck, pendant, CFrame.new(0, -neckLen * 0.30, -bodyW * 0.34))
+	weldParts(
+		neck,
+		pendant,
+		CFrame.new(0, -neckLen * 0.20, -bodyW * 0.34) * CFrame.Angles(0, 0, math.rad(45))
+	)
 
 	local ribbonTail = createPart(
 		"StarlightTailRibbon",
-		Vector3.new(0.16, 1.05, 0.08),
+		Vector3.new(0.14, 1.05, 0.06),
 		Color3.fromRGB(184, 152, 255),
 		Enum.Material.Neon,
 		Enum.PartType.Block,
@@ -1033,7 +1079,7 @@ local function buildTackAndAccessories(
 		local tag = if side < 0 then "L" else "R"
 		local bag = createPart(
 			"Saddlebag_" .. tag,
-			Vector3.new(0.36, 0.72, 0.92),
+			Vector3.new(0.32, 0.64, 0.84),
 			bagLeather,
 			Enum.Material.Leather,
 			Enum.PartType.Block,
@@ -1043,12 +1089,12 @@ local function buildTackAndAccessories(
 		weldParts(
 			torso,
 			bag,
-			CFrame.new(side * (bodyW * 0.56 + 0.14), bodyH * 0.14, bodyLen * 0.22)
+			CFrame.new(side * (bodyW * 0.50 + 0.14), bodyH * 0.12, bodyLen * 0.22)
 		)
 
 		local flap = createPart(
 			"SaddlebagFlap_" .. tag,
-			Vector3.new(0.40, 0.24, 0.94),
+			Vector3.new(0.36, 0.22, 0.86),
 			lerpColor(bagLeather, Color3.fromRGB(98, 62, 34), 0.35),
 			Enum.Material.Leather,
 			Enum.PartType.Block,
@@ -1058,12 +1104,12 @@ local function buildTackAndAccessories(
 		weldParts(
 			torso,
 			flap,
-			CFrame.new(side * (bodyW * 0.56 + 0.15), bodyH * 0.38, bodyLen * 0.22)
+			CFrame.new(side * (bodyW * 0.50 + 0.15), bodyH * 0.34, bodyLen * 0.22)
 		)
 
 		local buckle = createPart(
 			"SaddlebagBuckle_" .. tag,
-			Vector3.new(0.08, 0.16, 0.16),
+			Vector3.new(0.07, 0.14, 0.14),
 			bagBrass,
 			Enum.Material.Metal,
 			Enum.PartType.Block,
@@ -1073,7 +1119,7 @@ local function buildTackAndAccessories(
 		weldParts(
 			torso,
 			buckle,
-			CFrame.new(side * (bodyW * 0.56 + 0.34), bodyH * 0.24, bodyLen * 0.22)
+			CFrame.new(side * (bodyW * 0.50 + 0.31), bodyH * 0.22, bodyLen * 0.22)
 		)
 	end
 end
@@ -1093,37 +1139,41 @@ local function buildMudSpots(
 
 	local mudColor = Color3.fromRGB(108, 78, 52)
 	local bodyOffsets = {
-		{ 0.48, -0.26, -0.14, 0.24 },
-		{ 0.49, -0.18, 0.18, 0.28 },
-		{ -0.48, -0.24, -0.06, 0.26 },
-		{ -0.49, -0.30, 0.24, 0.22 },
-		{ 0.14, -0.42, 0.08, 0.32 },
+		{ 0.475, -0.22, -0.14, 0.22 },
+		{ 0.475, -0.14, 0.16, 0.26 },
+		{ -0.475, -0.20, -0.06, 0.24 },
+		{ -0.475, -0.26, 0.20, 0.20 },
 	}
 	for i, o in bodyOffsets do
 		local sz = o[4] * bodyW
-		local spot = createSpecialPart(
+		local spot = createPart(
 			"MudBody_" .. i,
-			Vector3.new(sz * 0.55, sz * 0.85, sz * 1.15),
+			Vector3.new(0.04, sz * 0.72, sz * 1.15),
 			mudColor,
 			Enum.Material.Mud,
-			Enum.MeshType.Sphere,
+			Enum.PartType.Block,
 			mudFolder
 		)
 		spot.Transparency = 1
-		weldParts(torso, spot, CFrame.new(o[1] * bodyW, o[2] * bodyH, o[3] * bodyLen))
+		weldParts(
+			torso,
+			spot,
+			CFrame.new(o[1] * bodyW, o[2] * bodyH, o[3] * bodyLen)
+				* CFrame.Angles(math.rad((i % 2 == 0 and 12 or -14)), 0, 0)
+		)
 	end
 
 	for prefix, lowerLeg in lowerLegs do
-		local legMud = createSpecialPart(
+		local legMud = createPart(
 			"MudLeg_" .. prefix,
-			Vector3.new(legThick * 0.96, legThick * 0.95, legThick * 0.96),
+			Vector3.new(legThick * 0.68, 0.32, legThick * 0.72),
 			mudColor,
 			Enum.Material.Mud,
-			Enum.MeshType.Sphere,
+			Enum.PartType.Block,
 			mudFolder
 		)
 		legMud.Transparency = 1
-		weldParts(lowerLeg, legMud, CFrame.new(0, -0.22, 0))
+		weldParts(lowerLeg, legMud, CFrame.new(0, -0.24, 0))
 	end
 end
 
@@ -1133,107 +1183,112 @@ local function buildWing(
 	side: number,
 	coatColor: Color3,
 	accentColor: Color3,
-	isMagical: boolean,
+	_isMagical: boolean,
 	bodyW: number,
 	bodyH: number
 )
 	local prefix = if side < 0 then "LeftWing" else "RightWing"
-	local wingMat = if isMagical then Enum.Material.SmoothPlastic else Enum.Material.SmoothPlastic
 	local tipColor = lerpColor(coatColor, Color3.fromRGB(255, 252, 248), 0.72)
 
-	-- Root wing arm part attached via Motor6D (pivot near shoulder)
+	-- Root wing shoulder arm attached via Motor6D (pivot near withers/shoulder)
 	local wingRoot = createPart(
 		prefix,
-		Vector3.new(1.15, 0.30, 0.68),
+		Vector3.new(1.18, 0.22, 0.44),
 		coatColor,
-		wingMat,
+		Enum.Material.SmoothPlastic,
 		Enum.PartType.Block,
 		model
 	)
-	local rootMesh = Instance.new("SpecialMesh")
-	rootMesh.MeshType = Enum.MeshType.Sphere
-	rootMesh.Parent = wingRoot
-
-	local jointOffset = CFrame.new(side * bodyW * 0.44, bodyH * 0.38, -0.18)
-	local pivotInWing = CFrame.new(-side * 0.48, 0, 0)
+	local jointOffset = CFrame.new(side * bodyW * 0.42, bodyH * 0.34, -0.22)
+	local pivotInWing = CFrame.new(-side * 0.50, 0, 0)
 	createMotor(prefix .. "Joint", torso, wingRoot, jointOffset, pivotInWing)
 
-	-- Layered sculpted feathers radiating back and outward
+	-- Sculpted fanned WedgePart flight feathers radiating back and outward
 	local featherSpecs = {
 		{
-			x = 0.62,
-			y = 0.08,
-			z = 0.22,
-			len = 1.65,
-			w = 0.38,
-			yaw = 18,
+			x = 0.44,
+			y = 0.04,
+			z = 0.26,
+			len = 1.40,
+			w = 0.30,
+			yaw = 10,
 			pitch = 6,
+			roll = 5,
+			c = coatColor,
+		},
+		{
+			x = 0.68,
+			y = 0.08,
+			z = 0.36,
+			len = 1.75,
+			w = 0.32,
+			yaw = 18,
+			pitch = 8,
 			roll = 8,
 			c = tipColor,
 		},
 		{
-			x = 0.95,
-			y = 0.14,
-			z = 0.34,
-			len = 2.05,
-			w = 0.40,
+			x = 0.94,
+			y = 0.12,
+			z = 0.46,
+			len = 2.08,
+			w = 0.32,
 			yaw = 26,
-			pitch = 8,
-			roll = 12,
+			pitch = 10,
+			roll = 11,
 			c = accentColor,
 		},
 		{
-			x = 1.24,
-			y = 0.18,
-			z = 0.46,
-			len = 2.30,
-			w = 0.36,
+			x = 1.20,
+			y = 0.16,
+			z = 0.54,
+			len = 2.32,
+			w = 0.30,
 			yaw = 34,
-			pitch = 10,
-			roll = 15,
+			pitch = 11,
+			roll = 14,
 			c = tipColor,
 		},
 		{
-			x = 1.48,
-			y = 0.20,
-			z = 0.56,
+			x = 1.44,
+			y = 0.18,
+			z = 0.60,
 			len = 2.15,
-			w = 0.32,
+			w = 0.26,
 			yaw = 42,
 			pitch = 12,
-			roll = 18,
+			roll = 17,
 			c = accentColor,
 		},
 		{
-			x = 0.42,
-			y = 0.02,
-			z = 0.34,
-			len = 1.30,
-			w = 0.36,
-			yaw = 10,
-			pitch = 4,
-			roll = 4,
-			c = coatColor,
+			x = 1.64,
+			y = 0.18,
+			z = 0.64,
+			len = 1.78,
+			w = 0.22,
+			yaw = 49,
+			pitch = 12,
+			roll = 20,
+			c = tipColor,
 		},
 		{
 			x = 0.72,
-			y = 0.12,
+			y = 0.10,
 			z = 0.08,
-			len = 1.40,
-			w = 0.34,
-			yaw = 22,
+			len = 1.22,
+			w = 0.28,
+			yaw = 20,
 			pitch = 4,
-			roll = 10,
+			roll = 8,
 			c = coatColor,
 		},
 	}
 	for i, f in featherSpecs do
-		local feather = createSpecialPart(
+		local feather = createWedgePart(
 			prefix .. "_Feather_" .. i,
-			Vector3.new(f.w, 0.16, f.len),
+			Vector3.new(f.w, 0.12, f.len),
 			f.c,
-			wingMat,
-			Enum.MeshType.Sphere,
+			Enum.Material.SmoothPlastic,
 			model
 		)
 		weldParts(
@@ -1241,6 +1296,7 @@ local function buildWing(
 			feather,
 			CFrame.new(side * f.x, f.y, f.z)
 				* CFrame.Angles(math.rad(f.pitch), math.rad(side * f.yaw), math.rad(side * f.roll))
+				* CFrame.Angles(0, math.pi, 0)
 		)
 	end
 end
@@ -1255,24 +1311,25 @@ local function buildProceduralModel(
 	includeGameplayRig: boolean
 ): (Model, BasePart, BasePart, BasePart, number, number)
 	local s = breed.Scale
-	local bodyLen = 4.15 * s.BodyLength
-	local bodyH = 1.90 * s.BodyHeight
-	local bodyW = 1.80 * s.BodyWidth
-	local legLen = 2.60 * s.LegLength
-	local legThick = 0.50 * s.LegThickness
-	local neckLen = 1.75 * s.NeckLength
+	local bodyLen = 4.30 * s.BodyLength
+	local bodyH = 1.62 * s.BodyHeight
+	local bodyW = 1.56 * s.BodyWidth
+	local legLen = 2.85 * s.LegLength
+	local legThick = 0.40 * s.LegThickness
+	local neckLen = 1.95 * s.NeckLength
 	local headScale = s.HeadScale
 	local maneThick = s.ManeThickness
 
-	local hoofH = math.max(0.28, legLen * 0.13)
-	local lowerH = legLen * 0.42
-	local upperH = legLen * 0.48
+	local hoofH = math.max(0.28, legLen * 0.11)
+	local pasternH = legLen * 0.11
+	local lowerH = legLen * 0.36
+	local upperH = legLen * 0.44
 
 	-- Bottom-up vertical layout guarantees hooves rest exactly at ground Y = 0
-	local kneeY = hoofH + lowerH * 0.88
+	local kneeY = hoofH + pasternH * 0.88 + lowerH * 0.90
 	local hipY = kneeY + upperH * 0.86
-	local torsoCenterY = hipY + bodyH * 0.28
-	local hrpHeight = torsoCenterY + bodyH * 0.54
+	local torsoCenterY = hipY + bodyH * 0.24
+	local hrpHeight = torsoCenterY + bodyH * 0.56
 	local hrpHalfH = hrpHeight * 0.5
 
 	local model = Instance.new("Model")
@@ -1294,241 +1351,463 @@ local function buildProceduralModel(
 
 	local coatColor = rgbToColor3(coat.Color)
 	local secondaryCoat = rgbToColor3(coat.SecondaryColor)
-	local hoofColor = Color3.fromRGB(52, 42, 38)
+	local hoofColor = Color3.fromRGB(48, 39, 36)
 	local featherColor = lerpColor(coatColor, Color3.fromRGB(248, 244, 236), 0.7)
-	local eyeColor = Color3.fromRGB(26, 20, 28)
-	local muzzleColor = lerpColor(coatColor, Color3.fromRGB(238, 204, 190), 0.36)
+	local eyeColor = Color3.fromRGB(24, 18, 22)
+	local muzzleColor = lerpColor(coatColor, Color3.fromRGB(210, 178, 162), 0.30)
 	if coat.Id == "black" or coat.Id == "midnight_starlight" then
-		muzzleColor = lerpColor(coatColor, Color3.fromRGB(118, 102, 128), 0.45)
+		muzzleColor = lerpColor(coatColor, Color3.fromRGB(108, 96, 118), 0.42)
 	end
 
-	-- Main Torso (forward is -Z!)
-	local torso = createSpecialPart(
+	-- Main Barrel / Torso (forward is -Z!), sculpted octagonal cross-section with bevels
+	local torso = createPart(
 		"Torso",
-		Vector3.new(bodyW, bodyH, bodyLen * 0.88),
+		Vector3.new(bodyW * 0.94, bodyH * 0.84, bodyLen * 0.56),
 		coatColor,
 		Enum.Material.SmoothPlastic,
-		Enum.MeshType.Sphere,
+		Enum.PartType.Block,
 		model
 	)
 	local torsoLocalY = torsoCenterY - hrpHalfH
 	createMotor("RootJoint", hrp, torso, CFrame.new(0, torsoLocalY, 0), CFrame.new())
 
-	-- Sculpted rounded Chest (-Z) and Rump (+Z) for adorable curved silhouette
-	local chest = createSpecialPart(
-		"Chest",
-		Vector3.new(bodyW * 0.94, bodyH * 0.92, bodyLen * 0.36),
-		coatColor,
-		Enum.Material.SmoothPlastic,
-		Enum.MeshType.Sphere,
-		model
-	)
-	weldParts(torso, chest, CFrame.new(0, bodyH * 0.04, -bodyLen * 0.28))
-
-	local rump = createSpecialPart(
-		"Rump",
-		Vector3.new(bodyW * 0.98, bodyH * 0.95, bodyLen * 0.38),
-		coatColor,
-		Enum.Material.SmoothPlastic,
-		Enum.MeshType.Sphere,
-		model
-	)
-	weldParts(torso, rump, CFrame.new(0, bodyH * 0.06, bodyLen * 0.28))
-
-	-- Neck (pivots upward and forward toward -Z)
-	local neckW = bodyW * 0.48
-	local neckD = bodyW * 0.56
-	local neck = createSpecialPart(
-		"Neck",
-		Vector3.new(neckW, neckLen, neckD),
-		coatColor,
-		Enum.Material.SmoothPlastic,
-		Enum.MeshType.Sphere,
-		model
-	)
-	local neckBaseC0 = CFrame.new(0, bodyH * 0.28, -bodyLen * 0.33)
-		* CFrame.Angles(math.rad(-32), 0, 0)
-	local neckBaseC1 = CFrame.new(0, -neckLen * 0.40, 0)
-	createMotor("NeckJoint", torso, neck, neckBaseC0, neckBaseC1)
-
-	-- Mane crest segments along the back (+Z side) of the neck
-	local maneCount = 5
-	for i = 1, maneCount do
-		local t = (i - 1) / (maneCount - 1)
-		local segColor, segMat = getManeSegmentColor(mane, i, maneCount)
-		local seg = createSpecialPart(
-			"Mane_" .. i,
-			Vector3.new(neckW * 0.46 * maneThick, neckLen * 0.30, neckD * 0.56 * maneThick),
-			segColor,
-			segMat,
-			Enum.MeshType.Sphere,
+	-- Side rib bevels soften the top barrel edges into an athletic curved back
+	for _, side in { -1, 1 } do
+		local tag = if side < 0 then "L" else "R"
+		local bevel = createWedgePart(
+			"RibBevel" .. tag,
+			Vector3.new(bodyLen * 0.56, bodyH * 0.22, bodyW * 0.16),
+			coatColor,
+			Enum.Material.SmoothPlastic,
 			model
 		)
-		local yOff = neckLen * (0.38 - t * 0.72)
-		local zOff = neckD * 0.36 + (t * 0.06)
-		weldParts(neck, seg, CFrame.new(0, yOff, zOff) * CFrame.Angles(math.rad(16), 0, 0))
+		weldParts(
+			torso,
+			bevel,
+			CFrame.new(side * bodyW * 0.41, bodyH * 0.42, 0)
+				* CFrame.Angles(0, if side > 0 then -math.pi * 0.5 else math.pi * 0.5, 0)
+		)
 	end
 
-	-- Head (faces -Z!)
-	local headW = 1.05 * headScale
-	local headH = 1.00 * headScale
-	local headLen = 1.72 * headScale
-	local head = createSpecialPart(
-		"Head",
-		Vector3.new(headW, headH, headLen * 0.80),
-		coatColor,
+	-- Lower belly taper: deep at the girth (-Z), tucked cleanly toward the flank (+Z)
+	local underbelly = createWedgePart(
+		"Underbelly",
+		Vector3.new(bodyW * 0.84, bodyH * 0.22, bodyLen * 0.54),
+		lerpColor(coatColor, secondaryCoat, 0.12),
 		Enum.Material.SmoothPlastic,
-		Enum.MeshType.Sphere,
 		model
 	)
-	-- Undo part of neck tilt so head sits gracefully angled slightly forward-down
-	local headC0 = CFrame.new(0, neckLen * 0.44, -neckD * 0.08) * CFrame.Angles(math.rad(16), 0, 0)
-	local headC1 = CFrame.new(0, 0, headLen * 0.16)
-	createMotor("HeadJoint", neck, head, headC0, headC1)
+	weldParts(torso, underbelly, CFrame.new(0, -bodyH * 0.44, 0) * CFrame.Angles(math.pi, 0, 0))
 
-	-- Muzzle (snout extending forward along -Z)
-	local muzzle = createSpecialPart(
-		"Muzzle",
-		Vector3.new(headW * 0.68, headH * 0.62, headLen * 0.52),
-		muzzleColor,
+	-- Withers ridge sloping gracefully from neck base (-Z) into saddle back (+Z)
+	local withers = createWedgePart(
+		"Withers",
+		Vector3.new(bodyW * 0.62, bodyH * 0.30, bodyLen * 0.28),
+		coatColor,
 		Enum.Material.SmoothPlastic,
-		Enum.MeshType.Sphere,
 		model
 	)
 	weldParts(
-		head,
-		muzzle,
-		CFrame.new(0, -headH * 0.18, -headLen * 0.48) * CFrame.Angles(math.rad(-8), 0, 0)
+		torso,
+		withers,
+		CFrame.new(0, bodyH * 0.52, -bodyLen * 0.20) * CFrame.Angles(0, math.pi, 0)
 	)
+
+	-- Sculpted muscular Chest (-Z) with sloped breastplate
+	local chest = createPart(
+		"Chest",
+		Vector3.new(bodyW * 0.90, bodyH * 0.84, bodyLen * 0.22),
+		coatColor,
+		Enum.Material.SmoothPlastic,
+		Enum.PartType.Block,
+		model
+	)
+	weldParts(torso, chest, CFrame.new(0, bodyH * 0.02, -bodyLen * 0.32))
+
+	local chestSlope = createWedgePart(
+		"ChestSlope",
+		Vector3.new(bodyW * 0.82, bodyH * 0.54, bodyLen * 0.16),
+		coatColor,
+		Enum.Material.SmoothPlastic,
+		model
+	)
+	weldParts(
+		chest,
+		chestSlope,
+		CFrame.new(0, -bodyH * 0.16, -bodyLen * 0.16) * CFrame.Angles(0, 0, math.pi)
+	)
+
+	local chestTop = createWedgePart(
+		"ChestTop",
+		Vector3.new(bodyW * 0.80, bodyH * 0.30, bodyLen * 0.18),
+		coatColor,
+		Enum.Material.SmoothPlastic,
+		model
+	)
+	weldParts(chest, chestTop, CFrame.new(0, bodyH * 0.38, -bodyLen * 0.06))
+
+	-- Sculpted Hindquarters / Rump (+Z) with sloping croup toward tail dock
+	local rump = createPart(
+		"Rump",
+		Vector3.new(bodyW * 0.92, bodyH * 0.86, bodyLen * 0.24),
+		coatColor,
+		Enum.Material.SmoothPlastic,
+		Enum.PartType.Block,
+		model
+	)
+	weldParts(torso, rump, CFrame.new(0, bodyH * 0.05, bodyLen * 0.32))
+
+	local croupSlope = createWedgePart(
+		"CroupSlope",
+		Vector3.new(bodyW * 0.86, bodyH * 0.28, bodyLen * 0.22),
+		coatColor,
+		Enum.Material.SmoothPlastic,
+		model
+	)
+	weldParts(
+		rump,
+		croupSlope,
+		CFrame.new(0, bodyH * 0.42, bodyLen * 0.04) * CFrame.Angles(0, math.pi, 0)
+	)
+
+	local hindSlope = createWedgePart(
+		"HindSlope",
+		Vector3.new(bodyW * 0.84, bodyH * 0.54, bodyLen * 0.16),
+		coatColor,
+		Enum.Material.SmoothPlastic,
+		model
+	)
+	weldParts(
+		rump,
+		hindSlope,
+		CFrame.new(0, -bodyH * 0.15, bodyLen * 0.17) * CFrame.Angles(math.pi, 0, 0)
+	)
+
+	-- Tapered Arched Neck (lower muscular base + sleeker upper neck + crest & throat)
+	local neckW = bodyW * 0.46
+	local neckD = bodyW * 0.62
+	local neck = createPart(
+		"Neck",
+		Vector3.new(neckW, neckLen * 0.64, neckD),
+		coatColor,
+		Enum.Material.SmoothPlastic,
+		Enum.PartType.Block,
+		model
+	)
+	local neckBaseC0 = CFrame.new(0, bodyH * 0.26, -bodyLen * 0.34)
+		* CFrame.Angles(math.rad(-36), 0, 0)
+	local neckBaseC1 = CFrame.new(0, -neckLen * 0.26, 0)
+	createMotor("NeckJoint", torso, neck, neckBaseC0, neckBaseC1)
+
+	local neckUpper = createPart(
+		"NeckUpper",
+		Vector3.new(neckW * 0.78, neckLen * 0.54, neckD * 0.72),
+		coatColor,
+		Enum.Material.SmoothPlastic,
+		Enum.PartType.Block,
+		model
+	)
+	weldParts(
+		neck,
+		neckUpper,
+		CFrame.new(0, neckLen * 0.38, -neckD * 0.04) * CFrame.Angles(math.rad(-8), 0, 0)
+	)
+
+	local neckCrest = createWedgePart(
+		"NeckCrest",
+		Vector3.new(neckW * 0.72, neckLen * 0.78, neckD * 0.34),
+		coatColor,
+		Enum.Material.SmoothPlastic,
+		model
+	)
+	weldParts(
+		neck,
+		neckCrest,
+		CFrame.new(0, neckLen * 0.18, neckD * 0.32) * CFrame.Angles(math.rad(-8), math.pi, 0)
+	)
+
+	local neckThroat = createWedgePart(
+		"NeckThroat",
+		Vector3.new(neckW * 0.72, neckLen * 0.72, neckD * 0.26),
+		coatColor,
+		Enum.Material.SmoothPlastic,
+		model
+	)
+	weldParts(
+		neck,
+		neckThroat,
+		CFrame.new(0, neckLen * 0.16, -neckD * 0.34) * CFrame.Angles(math.rad(-8), 0, math.pi)
+	)
+
+	-- Flowing layered Mane: overlapping WedgePart crest locks + side drape ribbons
+	local maneCount = 6
+	for i = 1, maneCount do
+		local t = (i - 1) / (maneCount - 1)
+		local segColor, segMat = getManeSegmentColor(mane, i, maneCount)
+		local crestLock = createWedgePart(
+			"ManeCrest_" .. i,
+			Vector3.new(
+				neckW * 0.34 * maneThick,
+				neckLen * 0.28,
+				neckD * (0.36 - t * 0.06) * maneThick
+			),
+			segColor,
+			segMat,
+			model
+		)
+		local yOff = neckLen * (0.58 - t * 0.80)
+		local zOff = neckD * (0.36 + t * 0.10)
+		weldParts(
+			neck,
+			crestLock,
+			CFrame.new(0, yOff, zOff) * CFrame.Angles(math.rad(12), math.pi, 0)
+		)
+	end
+
+	local drapeCount = 5
+	for i = 1, drapeCount do
+		local t = (i - 1) / (drapeCount - 1)
+		local segColor, segMat = getManeSegmentColor(mane, i, drapeCount)
+		local drape = createWedgePart(
+			"ManeDrape_" .. i,
+			Vector3.new(0.09 * maneThick, neckLen * 0.36, neckD * 0.38 * maneThick),
+			segColor,
+			segMat,
+			model
+		)
+		local yOff = neckLen * (0.50 - t * 0.72)
+		local xOff = neckW * (0.36 - t * 0.04) + 0.05 * maneThick
+		local zOff = neckD * (0.28 + t * 0.08)
+		weldParts(
+			neck,
+			drape,
+			CFrame.new(xOff, yOff, zOff) * CFrame.Angles(math.rad(18), math.pi, math.rad(-18))
+		)
+	end
+
+	-- Sculpted Equine Head, Cheek/Jaw, straight Nasal Bridge, Muzzle & Chin (faces -Z!)
+	local headW = 0.84 * headScale
+	local headH = 0.86 * headScale
+	local headLen = 1.88 * headScale
+	local head = createPart(
+		"Head",
+		Vector3.new(headW * 0.90, headH * 0.76, headLen * 0.42),
+		coatColor,
+		Enum.Material.SmoothPlastic,
+		Enum.PartType.Block,
+		model
+	)
+	local headC0 = CFrame.new(0, neckLen * 0.56, -neckD * 0.12) * CFrame.Angles(math.rad(-4), 0, 0)
+	local headC1 = CFrame.new(0, headH * 0.08, headLen * 0.16)
+	createMotor("HeadJoint", neck, head, headC0, headC1)
+
+	-- Rounded jawline/cheek plates
+	local cheekJaw = createPart(
+		"CheekJaw",
+		Vector3.new(headW * 0.96, headH * 0.54, headLen * 0.34),
+		coatColor,
+		Enum.Material.SmoothPlastic,
+		Enum.PartType.Block,
+		model
+	)
+	weldParts(head, cheekJaw, CFrame.new(0, -headH * 0.15, headLen * 0.04))
+
+	-- Straight tapered equine nasal bridge
+	local nasalBridge = createWedgePart(
+		"NasalBridge",
+		Vector3.new(headW * 0.64, headH * 0.44, headLen * 0.56),
+		coatColor,
+		Enum.Material.SmoothPlastic,
+		model
+	)
+	weldParts(head, nasalBridge, CFrame.new(0, headH * 0.08, -headLen * 0.38))
+
+	-- Soft tapered Muzzle + Chin
+	local muzzle = createPart(
+		"Muzzle",
+		Vector3.new(headW * 0.54, headH * 0.42, headLen * 0.34),
+		muzzleColor,
+		Enum.Material.SmoothPlastic,
+		Enum.PartType.Block,
+		model
+	)
+	weldParts(head, muzzle, CFrame.new(0, -headH * 0.16, -headLen * 0.52))
+
+	local muzzleTop = createWedgePart(
+		"MuzzleTop",
+		Vector3.new(headW * 0.52, headH * 0.18, headLen * 0.30),
+		muzzleColor,
+		Enum.Material.SmoothPlastic,
+		model
+	)
+	weldParts(muzzle, muzzleTop, CFrame.new(0, headH * 0.24, -headLen * 0.01))
+
+	local chin = createWedgePart(
+		"Chin",
+		Vector3.new(headW * 0.48, headH * 0.16, headLen * 0.28),
+		muzzleColor,
+		Enum.Material.SmoothPlastic,
+		model
+	)
+	weldParts(muzzle, chin, CFrame.new(0, -headH * 0.24, 0.02) * CFrame.Angles(math.pi, 0, 0))
 
 	-- Halter chin attachment for lead rope Beam
 	local leadAtt = Instance.new("Attachment")
 	leadAtt.Name = "LeadAttachment"
-	leadAtt.Position = Vector3.new(0, -headH * 0.30, -headLen * 0.08)
+	leadAtt.Position = Vector3.new(0, -headH * 0.26, -headLen * 0.06)
 	leadAtt.Axis = Vector3.new(0, -1, 0)
 	leadAtt.Parent = muzzle
 
-	-- Cute tiny nostrils
+	-- Slim angled nostrils on outer snout
 	for _, side in { -1, 1 } do
-		local nostril = createSpecialPart(
+		local nostril = createPart(
 			if side < 0 then "LeftNostril" else "RightNostril",
-			Vector3.new(0.08 * headScale, 0.11 * headScale, 0.08 * headScale),
-			Color3.fromRGB(48, 34, 38),
+			Vector3.new(0.05 * headScale, 0.11 * headScale, 0.14 * headScale),
+			Color3.fromRGB(40, 30, 34),
 			Enum.Material.SmoothPlastic,
-			Enum.MeshType.Sphere,
+			Enum.PartType.Block,
 			model
 		)
-		weldParts(muzzle, nostril, CFrame.new(side * headW * 0.16, headH * 0.04, -headLen * 0.23))
+		weldParts(
+			muzzle,
+			nostril,
+			CFrame.new(side * headW * 0.26, headH * 0.04, -headLen * 0.10)
+				* CFrame.Angles(math.rad(-14), math.rad(side * 10), 0)
+		)
 	end
 
-	-- Expressive glossy eyes with specular shine dot
+	-- Realistic almond-profile glossy eyes with brow ridge
 	for _, side in { -1, 1 } do
 		local name = if side < 0 then "LeftEye" else "RightEye"
-		local eye = createSpecialPart(
+		local eye = createPart(
 			name,
-			Vector3.new(0.20 * headScale, 0.26 * headScale, 0.22 * headScale),
+			Vector3.new(0.09 * headScale, 0.18 * headScale, 0.22 * headScale),
 			eyeColor,
 			Enum.Material.Glass,
-			Enum.MeshType.Sphere,
+			Enum.PartType.Block,
 			model
 		)
-		weldParts(head, eye, CFrame.new(side * headW * 0.39, headH * 0.14, -headLen * 0.18))
+		weldParts(
+			head,
+			eye,
+			CFrame.new(side * headW * 0.43, headH * 0.12, -headLen * 0.12)
+				* CFrame.Angles(math.rad(-8), 0, 0)
+		)
 
-		local shine = createSpecialPart(
+		local shine = createPart(
 			name .. "Shine",
-			Vector3.new(0.07 * headScale, 0.08 * headScale, 0.07 * headScale),
+			Vector3.new(0.04 * headScale, 0.05 * headScale, 0.06 * headScale),
 			Color3.fromRGB(255, 255, 255),
 			Enum.Material.Neon,
-			Enum.MeshType.Sphere,
+			Enum.PartType.Block,
 			model
 		)
 		weldParts(
 			eye,
 			shine,
-			CFrame.new(side * 0.04 * headScale, 0.05 * headScale, -0.07 * headScale)
+			CFrame.new(side * 0.03 * headScale, 0.04 * headScale, -0.05 * headScale)
 		)
+
+		local brow = createWedgePart(
+			name .. "Brow",
+			Vector3.new(0.10 * headScale, 0.08 * headScale, 0.24 * headScale),
+			coatColor,
+			Enum.Material.SmoothPlastic,
+			model
+		)
+		weldParts(head, brow, CFrame.new(side * headW * 0.41, headH * 0.24, -headLen * 0.12))
 	end
 
-	-- Forelock tuft on brow
+	-- Sweeping pointed Forelock tuft draping between ears
 	local forelockColor, forelockMat = getManeSegmentColor(mane, 1, maneCount)
-	local forelock = createSpecialPart(
+	local forelock = createWedgePart(
 		"Forelock",
-		Vector3.new(headW * 0.42 * maneThick, headH * 0.38, headLen * 0.26),
+		Vector3.new(headW * 0.36 * maneThick, headH * 0.44, headLen * 0.20),
 		forelockColor,
 		forelockMat,
-		Enum.MeshType.Sphere,
 		model
 	)
 	weldParts(
 		head,
 		forelock,
-		CFrame.new(0, headH * 0.34, -headLen * 0.30) * CFrame.Angles(math.rad(-22), 0, 0)
+		CFrame.new(0, headH * 0.28, -headLen * 0.24) * CFrame.Angles(math.rad(-20), 0, 0)
 	)
 
-	-- Articulated Ears
+	-- Tall pointed triangular Ears (WedgeParts)
 	for _, side in { -1, 1 } do
 		local earName = if side < 0 then "LeftEar" else "RightEar"
-		local ear = createSpecialPart(
+		local ear = createWedgePart(
 			earName,
-			Vector3.new(0.24 * headScale, 0.62 * headScale, 0.22 * headScale),
+			Vector3.new(0.16 * headScale, 0.64 * headScale, 0.24 * headScale),
 			coatColor,
 			Enum.Material.SmoothPlastic,
-			Enum.MeshType.Sphere,
 			model
 		)
 		createMotor(
 			earName .. "Joint",
 			head,
 			ear,
-			CFrame.new(side * headW * 0.30, headH * 0.42, headLen * 0.08)
-				* CFrame.Angles(math.rad(-10), 0, math.rad(side * -16)),
-			CFrame.new(0, -0.26 * headScale, 0)
+			CFrame.new(side * headW * 0.28, headH * 0.38, headLen * 0.08)
+				* CFrame.Angles(math.rad(-10), 0, math.rad(side * -14)),
+			CFrame.new(0, -0.28 * headScale, 0)
 		)
 
-		local innerEar = createSpecialPart(
+		local innerEar = createWedgePart(
 			earName .. "Inner",
-			Vector3.new(0.12 * headScale, 0.38 * headScale, 0.12 * headScale),
-			Color3.fromRGB(240, 184, 194),
+			Vector3.new(0.08 * headScale, 0.42 * headScale, 0.10 * headScale),
+			Color3.fromRGB(232, 178, 188),
 			Enum.Material.SmoothPlastic,
-			Enum.MeshType.Sphere,
 			model
 		)
-		weldParts(ear, innerEar, CFrame.new(0, 0, -0.06 * headScale))
+		weldParts(ear, innerEar, CFrame.new(0, -0.04 * headScale, -0.06 * headScale))
 	end
 
-	-- Magical spiral horn (Unicorn / Starlight Alicorn)
+	-- Magical faceted spiral horn spire (Unicorn / Starlight Alicorn)
 	if breed.HasHorn then
 		local hornColor = if breed.Id == "starlight_alicorn"
 			then Color3.fromRGB(255, 240, 174)
 			else Color3.fromRGB(255, 232, 196)
-		local hornBase = createSpecialPart(
+		local hornBase = createPart(
 			"Horn",
-			Vector3.new(0.26 * headScale, 0.36 * headScale, 0.26 * headScale),
+			Vector3.new(0.20 * headScale, 0.30 * headScale, 0.20 * headScale),
 			hornColor,
 			Enum.Material.Neon,
-			Enum.MeshType.Sphere,
+			Enum.PartType.Block,
 			model
 		)
 		weldParts(
 			head,
 			hornBase,
-			CFrame.new(0, headH * 0.46, -headLen * 0.24) * CFrame.Angles(math.rad(-32), 0, 0)
+			CFrame.new(0, headH * 0.42, -headLen * 0.20) * CFrame.Angles(math.rad(-28), 0, 0)
 		)
 
 		for i = 1, 5 do
 			local frac = i / 5
-			local rad = (0.24 - frac * 0.18) * headScale
+			local rad = (0.18 - frac * 0.13) * headScale
 			local segColor = lerpColor(hornColor, Color3.fromRGB(255, 255, 240), frac * 0.5)
-			local seg = createSpecialPart(
+			local seg = createPart(
 				"HornSeg_" .. i,
-				Vector3.new(rad, 0.26 * headScale, rad),
+				Vector3.new(rad, 0.22 * headScale, rad),
 				segColor,
 				Enum.Material.Neon,
-				Enum.MeshType.Sphere,
+				Enum.PartType.Block,
 				model
 			)
-			weldParts(hornBase, seg, CFrame.new(0, i * 0.19 * headScale, 0))
+			weldParts(
+				hornBase,
+				seg,
+				CFrame.new(0, i * 0.18 * headScale, 0) * CFrame.Angles(0, math.rad(i * 45), 0)
+			)
 		end
+
+		local hornTip = createWedgePart(
+			"HornTip",
+			Vector3.new(0.06 * headScale, 0.26 * headScale, 0.06 * headScale),
+			Color3.fromRGB(255, 255, 244),
+			Enum.Material.Neon,
+			model
+		)
+		weldParts(hornBase, hornTip, CFrame.new(0, 6 * 0.18 * headScale, 0))
 
 		local hornGlow = Instance.new("PointLight")
 		hornGlow.Name = "HornGlow"
@@ -1545,7 +1824,7 @@ local function buildProceduralModel(
 	if breed.Id == "seraphinas_pony" then
 		local crownBand = createPart(
 			"SeraphinaCrownBand",
-			Vector3.new(headW * 0.52, 0.12 * headScale, headW * 0.52),
+			Vector3.new(headW * 0.56, 0.11 * headScale, headW * 0.54),
 			Color3.fromRGB(252, 208, 86),
 			Enum.Material.Metal,
 			Enum.PartType.Block,
@@ -1554,35 +1833,38 @@ local function buildProceduralModel(
 		weldParts(
 			head,
 			crownBand,
-			CFrame.new(0, headH * 0.44, -headLen * 0.04) * CFrame.Angles(math.rad(-10), 0, 0)
+			CFrame.new(0, headH * 0.42, -headLen * 0.06) * CFrame.Angles(math.rad(-8), 0, 0)
 		)
 
 		local peakOffsets = {
-			{ x = -headW * 0.18, y = 0.13 * headScale, z = -headW * 0.16, h = 0.22 },
+			{ x = -headW * 0.19, y = 0.13 * headScale, z = -headW * 0.16, h = 0.22 },
 			{ x = 0, y = 0.17 * headScale, z = -headW * 0.20, h = 0.30 },
-			{ x = headW * 0.18, y = 0.13 * headScale, z = -headW * 0.16, h = 0.22 },
+			{ x = headW * 0.19, y = 0.13 * headScale, z = -headW * 0.16, h = 0.22 },
 		}
 		for i, offset in peakOffsets do
-			local peak = createSpecialPart(
+			local peak = createWedgePart(
 				"SeraphinaCrownPeak_" .. tostring(i),
-				Vector3.new(0.14 * headScale, offset.h * headScale, 0.12 * headScale),
+				Vector3.new(0.12 * headScale, offset.h * headScale, 0.12 * headScale),
 				Color3.fromRGB(255, 220, 108),
 				Enum.Material.Metal,
-				Enum.MeshType.Wedge,
 				model
 			)
 			weldParts(crownBand, peak, CFrame.new(offset.x, offset.y, offset.z))
 		end
 
-		local crownGem = createSpecialPart(
+		local crownGem = createPart(
 			"SeraphinaCrownGem",
-			Vector3.new(0.12 * headScale, 0.14 * headScale, 0.10 * headScale),
+			Vector3.new(0.11 * headScale, 0.11 * headScale, 0.08 * headScale),
 			Color3.fromRGB(255, 148, 202),
 			Enum.Material.Neon,
-			Enum.MeshType.Sphere,
+			Enum.PartType.Block,
 			model
 		)
-		weldParts(crownBand, crownGem, CFrame.new(0, 0.06 * headScale, -headW * 0.27))
+		weldParts(
+			crownBand,
+			crownGem,
+			CFrame.new(0, 0.06 * headScale, -headW * 0.27) * CFrame.Angles(0, 0, math.rad(45))
+		)
 
 		local gemLight = Instance.new("PointLight")
 		gemLight.Name = "CrownGemGlow"
@@ -1593,71 +1875,70 @@ local function buildProceduralModel(
 		gemLight.Parent = crownGem
 	end
 
-	-- Articulated Tail (+Z rear)
+	-- Flowing Tapered Tail (+Z rear, sculpted WedgeParts instead of spheres)
 	local tailRootColor, tailRootMat = getManeSegmentColor(mane, 1, 4)
-	local tailRoot = createSpecialPart(
+	local tailRoot = createPart(
 		"TailRoot",
-		Vector3.new(0.46 * maneThick, 0.96, 0.46 * maneThick),
+		Vector3.new(0.32 * maneThick, 0.72, 0.30 * maneThick),
 		tailRootColor,
 		tailRootMat,
-		Enum.MeshType.Sphere,
+		Enum.PartType.Block,
 		model
 	)
 	createMotor(
 		"TailJoint",
 		torso,
 		tailRoot,
-		CFrame.new(0, bodyH * 0.22, bodyLen * 0.44) * CFrame.Angles(math.rad(-26), 0, 0),
-		CFrame.new(0, 0.36, 0)
+		CFrame.new(0, bodyH * 0.24, bodyLen * 0.44) * CFrame.Angles(math.rad(-20), 0, 0),
+		CFrame.new(0, 0.30, 0)
 	)
 
 	local tailMidColor, tailMidMat = getManeSegmentColor(mane, 2, 4)
-	local tailMid = createSpecialPart(
+	local tailMid = createWedgePart(
 		"TailMid",
-		Vector3.new(0.56 * maneThick, 1.15, 0.50 * maneThick),
+		Vector3.new(0.42 * maneThick, 1.18, 0.46 * maneThick),
 		tailMidColor,
 		tailMidMat,
-		Enum.MeshType.Sphere,
 		model
 	)
-	weldParts(tailRoot, tailMid, CFrame.new(0, -0.78, 0.10) * CFrame.Angles(math.rad(-8), 0, 0))
+	weldParts(
+		tailRoot,
+		tailMid,
+		CFrame.new(0, -0.82, 0.14) * CFrame.Angles(math.rad(-8), math.pi, 0)
+	)
 
 	local tailTipColor, tailTipMat = getManeSegmentColor(mane, 3, 4)
-	local tailTip = createSpecialPart(
+	local tailTip = createWedgePart(
 		"TailTip",
-		Vector3.new(0.44 * maneThick, 1.05, 0.42 * maneThick),
+		Vector3.new(0.32 * maneThick, 1.12, 0.36 * maneThick),
 		tailTipColor,
 		tailTipMat,
-		Enum.MeshType.Sphere,
 		model
 	)
-	weldParts(tailRoot, tailTip, CFrame.new(0, -1.52, 0.16) * CFrame.Angles(math.rad(-4), 0, 0))
+	weldParts(tailRoot, tailTip, CFrame.new(0, -1.78, 0.22) * CFrame.Angles(math.pi, 0, 0))
 
-	-- Extra lush side tail strands for multi-tone magical manes
-	if mane.Category == "Magical" then
-		for i, side in { -1, 1 } do
-			local strandColor, strandMat = getManeSegmentColor(mane, i + 2, 5)
-			local strand = createSpecialPart(
-				"TailStrand_" .. (if side < 0 then "L" else "R"),
-				Vector3.new(0.28 * maneThick, 1.48, 0.26 * maneThick),
-				strandColor,
-				strandMat,
-				Enum.MeshType.Sphere,
-				model
-			)
-			weldParts(
-				tailRoot,
-				strand,
-				CFrame.new(side * 0.18 * maneThick, -0.96, 0.08)
-					* CFrame.Angles(math.rad(-6), 0, math.rad(side * 9))
-			)
-		end
+	for i, side in { -1, 1 } do
+		local strandColor, strandMat =
+			getManeSegmentColor(mane, if mane.Category == "Magical" then i + 2 else 2, 5)
+		local strand = createWedgePart(
+			"TailStrand_" .. (if side < 0 then "L" else "R"),
+			Vector3.new(0.18 * maneThick, 1.48, 0.28 * maneThick),
+			strandColor,
+			strandMat,
+			model
+		)
+		weldParts(
+			tailRoot,
+			strand,
+			CFrame.new(side * 0.16 * maneThick, -1.04, 0.12)
+				* CFrame.Angles(math.pi + math.rad(4), 0, math.rad(side * 8))
+		)
 	end
 
-	-- 4 Articulated Legs (FL, FR, BL, BR)
+	-- 4 Athletic Sculpted Equine Legs (FL, FR, BL, BR)
 	local legX = bodyW * 0.34
-	local frontZ = -bodyLen * 0.28
-	local backZ = bodyLen * 0.27
+	local frontZ = -bodyLen * 0.30
+	local backZ = bodyLen * 0.30
 	local hipOffsetY = hipY - torsoCenterY
 	local lowerLegs: { [string]: BasePart } = {}
 
@@ -1670,13 +1951,14 @@ local function buildProceduralModel(
 
 	for _, spec in legSpecs do
 		local isBack = spec.Prefix == "BL" or spec.Prefix == "BR"
-		local upperW = if isBack then legThick * 1.16 else legThick * 1.02
-		local upper = createSpecialPart(
+		local upperW = if isBack then legThick * 1.24 else legThick * 1.05
+		local upperD = if isBack then legThick * 1.42 else legThick * 1.12
+		local upper = createPart(
 			spec.Prefix .. "_UpperLeg",
-			Vector3.new(upperW, upperH, upperW * 1.08),
+			Vector3.new(upperW, upperH, upperD),
 			coatColor,
 			Enum.Material.SmoothPlastic,
-			Enum.MeshType.Sphere,
+			Enum.PartType.Block,
 			model
 		)
 		createMotor(
@@ -1687,12 +1969,46 @@ local function buildProceduralModel(
 			CFrame.new(0, upperH * 0.42, 0)
 		)
 
-		local lower = createSpecialPart(
+		-- Shoulder blend (front) or muscular gaskin/thigh slope (hind)
+		local muscleSlope = createWedgePart(
+			spec.Prefix .. (if isBack then "_ThighSlope" else "_ShoulderSlope"),
+			Vector3.new(upperW * 0.94, upperH * 0.72, legThick * 0.56),
+			coatColor,
+			Enum.Material.SmoothPlastic,
+			model
+		)
+		if isBack then
+			weldParts(
+				upper,
+				muscleSlope,
+				CFrame.new(0, upperH * 0.08, upperD * 0.46) * CFrame.Angles(math.pi, 0, 0)
+			)
+		else
+			weldParts(
+				upper,
+				muscleSlope,
+				CFrame.new(0, upperH * 0.14, -upperD * 0.36) * CFrame.Angles(0, 0, math.pi)
+			)
+		end
+
+		-- Sculpted Knee / Hock joint knuckle
+		local kneeCap = createPart(
+			spec.Prefix .. "_KneeCap",
+			Vector3.new(legThick * 0.80, legThick * 0.72, legThick * 0.84),
+			lerpColor(coatColor, secondaryCoat, 0.16),
+			Enum.Material.SmoothPlastic,
+			Enum.PartType.Block,
+			model
+		)
+		weldParts(upper, kneeCap, CFrame.new(0, -upperH * 0.44, if isBack then 0.04 else -0.02))
+
+		-- Slender straight cannon bone (LowerLeg)
+		local lower = createPart(
 			spec.Prefix .. "_LowerLeg",
-			Vector3.new(legThick * 0.86, lowerH, legThick * 0.88),
+			Vector3.new(legThick * 0.62, lowerH, legThick * 0.66),
 			lerpColor(coatColor, secondaryCoat, 0.25),
 			Enum.Material.SmoothPlastic,
-			Enum.MeshType.Sphere,
+			Enum.PartType.Block,
 			model
 		)
 		createMotor(
@@ -1700,42 +2016,88 @@ local function buildProceduralModel(
 			upper,
 			lower,
 			CFrame.new(0, -upperH * 0.44, 0),
-			CFrame.new(0, lowerH * 0.44, 0)
+			CFrame.new(0, lowerH * 0.46, 0)
 		)
 		lowerLegs[spec.Prefix] = lower
 
+		-- Fetlock ankle & angled Pastern
+		local fetlock = createPart(
+			spec.Prefix .. "_Fetlock",
+			Vector3.new(legThick * 0.68, legThick * 0.50, legThick * 0.72),
+			lerpColor(coatColor, secondaryCoat, 0.28),
+			Enum.Material.SmoothPlastic,
+			Enum.PartType.Block,
+			model
+		)
+		weldParts(lower, fetlock, CFrame.new(0, -lowerH * 0.46, 0))
+
+		local lowerRestCenterY = kneeY - lowerH * 0.46
+		local pastern = createPart(
+			spec.Prefix .. "_Pastern",
+			Vector3.new(legThick * 0.56, pasternH * 1.15, legThick * 0.58),
+			lerpColor(coatColor, secondaryCoat, 0.30),
+			Enum.Material.SmoothPlastic,
+			Enum.PartType.Block,
+			model
+		)
+		weldParts(
+			lower,
+			pastern,
+			CFrame.new(0, -lowerH * 0.48 - pasternH * 0.38, -0.08)
+				* CFrame.Angles(math.rad(-22), 0, 0)
+		)
+
+		-- Sloped realistic Hoof resting flat at exact ground Y = 0
+		local hoofLocalOffsetY = (hoofH * 0.5) - lowerRestCenterY
 		local hoof = createPart(
 			spec.Prefix .. "_Hoof",
-			Vector3.new(legThick * 0.96, hoofH, legThick * 1.04),
+			Vector3.new(legThick * 0.86, hoofH, legThick * 0.82),
 			hoofColor,
 			Enum.Material.Slate,
 			Enum.PartType.Block,
 			model
 		)
-		local hoofMesh = Instance.new("SpecialMesh")
-		hoofMesh.MeshType = Enum.MeshType.Cylinder
-		hoofMesh.Parent = hoof
-		local hs = hoof.Size
-		hoof.Size = Vector3.new(hs.Y, hs.X, hs.Z)
-		-- Place hoof bottom at exact Y = 0 in rest pose
-		local lowerRestCenterY = kneeY - lowerH * 0.44
-		local hoofLocalOffsetY = (hoofH * 0.5) - lowerRestCenterY
-		weldParts(
-			lower,
-			hoof,
-			CFrame.new(0, hoofLocalOffsetY, -0.02) * CFrame.Angles(0, 0, math.rad(90))
-		)
+		weldParts(lower, hoof, CFrame.new(0, hoofLocalOffsetY, -0.11))
 
+		local hoofToe = createWedgePart(
+			spec.Prefix .. "_HoofToe",
+			Vector3.new(legThick * 0.84, hoofH, legThick * 0.44),
+			hoofColor,
+			Enum.Material.Slate,
+			model
+		)
+		weldParts(hoof, hoofToe, CFrame.new(0, 0, -legThick * 0.58))
+
+		-- Sculpted heel feathering tufts (Shire, Friesian, Shetland)
 		if s.FeatheredHooves then
-			local feather = createSpecialPart(
+			local feather = createWedgePart(
 				spec.Prefix .. "_Feather",
-				Vector3.new(legThick * 1.18, hoofH * 1.65, legThick * 1.24),
+				Vector3.new(legThick * 0.88, hoofH * 2.1, legThick * 0.62),
 				featherColor,
 				Enum.Material.SmoothPlastic,
-				Enum.MeshType.Sphere,
 				model
 			)
-			weldParts(lower, feather, CFrame.new(0, hoofLocalOffsetY + hoofH * 0.72, 0.06))
+			weldParts(
+				lower,
+				feather,
+				CFrame.new(0, hoofLocalOffsetY + hoofH * 0.82, 0.14) * CFrame.Angles(0, math.pi, 0)
+			)
+
+			for _, fSide in { -1, 1 } do
+				local sideTuft = createWedgePart(
+					spec.Prefix .. "_FeatherSide" .. (if fSide < 0 then "L" else "R"),
+					Vector3.new(0.10, hoofH * 1.65, legThick * 0.56),
+					featherColor,
+					Enum.Material.SmoothPlastic,
+					model
+				)
+				weldParts(
+					lower,
+					sideTuft,
+					CFrame.new(fSide * legThick * 0.42, hoofLocalOffsetY + hoofH * 0.62, 0.04)
+						* CFrame.Angles(0, math.pi, math.rad(fSide * 10))
+				)
+			end
 		end
 	end
 
@@ -1808,7 +2170,7 @@ local function buildProceduralModel(
 			maneThick
 		)
 		buildMudSpots(model, torso, lowerLegs, bodyW, bodyH, bodyLen, legThick)
-		ensurePhysicsRig(model, hrp, bodyH * 0.62, torso)
+		ensurePhysicsRig(model, hrp, bodyH * 0.56, torso)
 		ensureEmitters(hrp, breed, marking.Id == "starry_shimmer", hrpHalfH, bodyLen)
 	elseif breed.SparkleAura or marking.Id == "starry_shimmer" then
 		ensureEmitters(hrp, breed, marking.Id == "starry_shimmer", hrpHalfH, bodyLen)

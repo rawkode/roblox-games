@@ -1139,6 +1139,138 @@ expect(
 	true
 )
 
+-- 12. Realistic Horse Geometry & Rig Integrity (zero spheres, all joints, markings, tack, wings)
+local hbForGeo = loadModule(serverNodes.HorseBuilder)
+local geoTestSpecs = {
+	{
+		Id = "geo_shetland",
+		Breed = "shetland_pony",
+		Coat = "dapple_grey",
+		Marking = "dapples",
+		Mane = "silver",
+	},
+	{ Id = "geo_arabian", Breed = "arabian", Coat = "bay", Marking = "face_blaze", Mane = "black" },
+	{
+		Id = "geo_shire",
+		Breed = "shire",
+		Coat = "buckskin",
+		Marking = "white_socks",
+		Mane = "cream",
+	},
+	{
+		Id = "geo_unicorn",
+		Breed = "unicorn",
+		Coat = "snow_white",
+		Marking = "appaloosa_spots",
+		Mane = "pastel_rainbow",
+	},
+	{
+		Id = "geo_pegasus",
+		Breed = "pegasus",
+		Coat = "sky_blue",
+		Marking = "pinto_patches",
+		Mane = "silver",
+	},
+	{
+		Id = "geo_seraphina",
+		Breed = "seraphinas_pony",
+		Coat = "chestnut",
+		Marking = "starry_shimmer",
+		Mane = "pastel_rainbow",
+	},
+}
+local requiredBaseJoints = {
+	"RootJoint",
+	"NeckJoint",
+	"HeadJoint",
+	"LeftEarJoint",
+	"RightEarJoint",
+	"TailJoint",
+	"FL_Hip",
+	"FL_Knee",
+	"FR_Hip",
+	"FR_Knee",
+	"BL_Hip",
+	"BL_Knee",
+	"BR_Hip",
+	"BR_Knee",
+}
+local requiredCoreParts = {
+	"Torso",
+	"Withers",
+	"Chest",
+	"Rump",
+	"Neck",
+	"Head",
+	"NasalBridge",
+	"Muzzle",
+	"RiderSeat",
+	"Tack",
+	"Accessories",
+	"MudSpots",
+	"NameTag",
+}
+
+local totalSphereMeshes = 0
+local totalSpecialMeshes = 0
+local missingJointCount = 0
+local missingCoreCount = 0
+local pegasusHasWingJoints = false
+local applyOk = true
+
+for _, spec in geoTestSpecs do
+	local rec = economyLogic.CreateHorseRecord(
+		spec.Id,
+		"TestHorse",
+		spec.Breed,
+		spec.Coat,
+		spec.Marking,
+		spec.Mane,
+		1
+	)
+	local model = hbForGeo.BuildHorse(rec, 88, roblox.CFrame.new(0, 0, 0))
+	for _, desc in model:GetDescendants() do
+		if desc:IsA("SpecialMesh") then
+			totalSpecialMeshes += 1
+			if desc.MeshType == roblox.Enum.MeshType.Sphere then
+				totalSphereMeshes += 1
+			end
+		end
+	end
+	for _, jointName in requiredBaseJoints do
+		local j = model:FindFirstChild(jointName, true)
+		if not j or not j:IsA("Motor6D") then
+			missingJointCount += 1
+		end
+	end
+	if spec.Breed == "pegasus" then
+		local lw = model:FindFirstChild("LeftWingJoint", true)
+		local rw = model:FindFirstChild("RightWingJoint", true)
+		pegasusHasWingJoints = lw ~= nil and lw:IsA("Motor6D") and rw ~= nil and rw:IsA("Motor6D")
+	end
+	for _, partName in requiredCoreParts do
+		if not model:FindFirstChild(partName, true) then
+			missingCoreCount += 1
+		end
+	end
+	local muzzleCheck = model:FindFirstChild("Muzzle", true)
+	if not muzzleCheck or not muzzleCheck:FindFirstChild("LeadAttachment") then
+		missingCoreCount += 1
+	end
+	local okTack = pcall(hbForGeo.ApplyTack, model, rec.Tack)
+	local okCare = pcall(hbForGeo.ApplyCareVisuals, model, rec.Stats)
+	if not okTack or not okCare then
+		applyOk = false
+	end
+end
+
+expect("Redesigned horses contain zero sphere SpecialMeshes", totalSphereMeshes, 0)
+expect("Redesigned horses contain zero SpecialMeshes overall", totalSpecialMeshes, 0)
+expect("All 14 base Motor6D joints exist on all 6 test breeds", missingJointCount, 0)
+expect("Pegasus includes LeftWingJoint and RightWingJoint", pegasusHasWingJoints, true)
+expect("All core anatomy, tack, and halter parts exist", missingCoreCount, 0)
+expect("ApplyTack and ApplyCareVisuals succeed on redesigned horses", applyOk, true)
+
 print(
 	string.format("Regression checks complete: %d passed, %d failed", checks - failures, failures)
 )
