@@ -1170,6 +1170,8 @@ test("MonetizationConfig: 7 unique products and owner identity checks", function
 	table.insert(MonetizationConfig.OwnerUserIds, 424242)
 	assertEqual(MonetizationConfig.IsOwnerIdentity(424242, "User", 12345, false, nil), true)
 	MonetizationConfig.OwnerUserIds = savedAllow
+
+	assertEqual(MonetizationConfig.IsOwnerIdentity(9698129900, "User", 999, false, nil), true)
 end)
 
 test(

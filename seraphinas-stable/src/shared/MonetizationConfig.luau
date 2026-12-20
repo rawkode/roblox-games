@@ -100,7 +100,7 @@ end
 local MonetizationConfig = {
 	-- Add Seraphina's Roblox UserId here if publishing under a parent's account
 	-- so she always receives owner perks and her exclusive chestnut Shetland pony.
-	OwnerUserIds = {} :: { number },
+	OwnerUserIds = { 9698129900 } :: { number },
 
 	-- Grants owner perks during local unpublished Studio playtests (CreatorId == 0).
 	-- Never grants bypass on live servers.
