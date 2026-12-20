@@ -289,7 +289,7 @@ function StarterModal.Init(deps: UIDeps)
 			end
 
 			addStatRow("Speed", breed.Stats.TopSpeed, 50, Theme.SkyBlue, 1)
-			addStatRow("Jump", breed.Stats.JumpPower, 50, Theme.SoftRose, 2)
+			addStatRow("Jump", breed.Stats.JumpPower, 65, Theme.SoftRose, 2)
 			addStatRow("Stamina", breed.Stats.Stamina, 145, Theme.MeadowSage, 3)
 		end
 

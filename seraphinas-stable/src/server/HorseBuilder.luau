@@ -1277,7 +1277,7 @@ local function buildProceduralModel(
 	hrp.Transparency = 1
 	hrp.Anchored = true
 	hrp.CanCollide = includeGameplayRig
-	hrp.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0.05, 0, 1, 1)
+	hrp.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0.02, 0, 1, 1)
 	hrp.TopSurface = Enum.SurfaceType.Smooth
 	hrp.BottomSurface = Enum.SurfaceType.Smooth
 	hrp.CFrame = spawnCFrame * CFrame.new(0, hrpHalfH, 0)

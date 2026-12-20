@@ -307,7 +307,7 @@ local function rebuildBreedList()
 		end
 
 		makeStatMini("Spd", breed.Stats.TopSpeed, 50, Theme.SkyBlue)
-		makeStatMini("Jmp", breed.Stats.JumpPower, 50, Theme.SoftRose)
+		makeStatMini("Jmp", breed.Stats.JumpPower, 65, Theme.SoftRose)
 		makeStatMini("Stm", breed.Stats.Stamina, 145, Theme.MeadowSage)
 
 		card.MouseButton1Click:Connect(function()

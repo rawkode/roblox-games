@@ -497,7 +497,7 @@ local function checkHurdles(root: BasePart, horizontalSpeed: number)
 					local localPos = trigger.CFrame:PointToObjectSpace(root.Position)
 					local half = trigger.Size * 0.5
 					local inX = math.abs(localPos.X) <= (half.X + 2.0)
-					local inY = math.abs(localPos.Y) <= (half.Y + 2.5)
+					local inY = math.abs(localPos.Y) <= (half.Y + 4.5)
 					local inZ = math.abs(localPos.Z) <= (half.Z + 2.5)
 					if inX and inY and inZ then
 						hurdleCooldowns[key] = now
@@ -716,7 +716,7 @@ function RidingController.TriggerJump()
 		return
 	end
 
-	local jumpPower = 34
+	local jumpPower = 48
 	local attrJump = mountedModel:GetAttribute("JumpPower")
 	if typeof(attrJump) == "number" and attrJump > 0 then
 		jumpPower = attrJump

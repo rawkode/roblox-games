@@ -32,7 +32,7 @@ local Breeds: { BreedInfo } = {
 		Stats = {
 			TopSpeed = 30,
 			Stamina = 85,
-			JumpPower = 26,
+			JumpPower = 44,
 			TurnRate = 2.6,
 		},
 		HasHorn = false,
@@ -64,7 +64,7 @@ local Breeds: { BreedInfo } = {
 		Stats = {
 			TopSpeed = 34,
 			Stamina = 90,
-			JumpPower = 30,
+			JumpPower = 47,
 			TurnRate = 2.4,
 		},
 		HasHorn = false,
@@ -96,7 +96,7 @@ local Breeds: { BreedInfo } = {
 		Stats = {
 			TopSpeed = 36,
 			Stamina = 105,
-			JumpPower = 31,
+			JumpPower = 49,
 			TurnRate = 2.5,
 		},
 		HasHorn = false,
@@ -128,7 +128,7 @@ local Breeds: { BreedInfo } = {
 		Stats = {
 			TopSpeed = 36,
 			Stamina = 98,
-			JumpPower = 33,
+			JumpPower = 50,
 			TurnRate = 2.7,
 		},
 		HasHorn = false,
@@ -160,7 +160,7 @@ local Breeds: { BreedInfo } = {
 		Stats = {
 			TopSpeed = 40,
 			Stamina = 110,
-			JumpPower = 35,
+			JumpPower = 52,
 			TurnRate = 3.0,
 		},
 		HasHorn = false,
@@ -192,7 +192,7 @@ local Breeds: { BreedInfo } = {
 		Stats = {
 			TopSpeed = 38,
 			Stamina = 115,
-			JumpPower = 36,
+			JumpPower = 51,
 			TurnRate = 2.3,
 		},
 		HasHorn = false,
@@ -224,7 +224,7 @@ local Breeds: { BreedInfo } = {
 		Stats = {
 			TopSpeed = 33,
 			Stamina = 135,
-			JumpPower = 32,
+			JumpPower = 46,
 			TurnRate = 2.0,
 		},
 		HasHorn = false,
@@ -256,7 +256,7 @@ local Breeds: { BreedInfo } = {
 		Stats = {
 			TopSpeed = 42,
 			Stamina = 120,
-			JumpPower = 38,
+			JumpPower = 54,
 			TurnRate = 3.0,
 		},
 		HasHorn = true,
@@ -288,7 +288,7 @@ local Breeds: { BreedInfo } = {
 		Stats = {
 			TopSpeed = 43,
 			Stamina = 125,
-			JumpPower = 44,
+			JumpPower = 57,
 			TurnRate = 2.9,
 		},
 		HasHorn = false,
@@ -320,7 +320,7 @@ local Breeds: { BreedInfo } = {
 		Stats = {
 			TopSpeed = 46,
 			Stamina = 140,
-			JumpPower = 46,
+			JumpPower = 60,
 			TurnRate = 3.1,
 		},
 		HasHorn = true,

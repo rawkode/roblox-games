@@ -630,7 +630,7 @@ local function buildPlaza(worldFolder: Folder)
 	plaza.Name = "CentralPlaza"
 	plaza.Parent = worldFolder
 
-	-- Outer stone curb ring (top at Y = 0.06)
+	-- Outer stone curb ring (top at Y = 0.06, decorative overlay)
 	local curb = makePart(
 		plaza,
 		"CobbleCurb",
@@ -638,11 +638,11 @@ local function buildPlaza(worldFolder: Folder)
 		CFrame.new(origin.X, 0.0, origin.Z) * CFrame.Angles(0, 0, math.rad(90)),
 		COLORS.CobbleBorder,
 		Enum.Material.Cobblestone,
-		true
+		false
 	)
 	curb.Shape = Enum.PartType.Cylinder
 
-	-- Cobblestone circle (top at Y = 0.08)
+	-- Cobblestone circle (top at Y = 0.08, decorative overlay)
 	local cobble = makePart(
 		plaza,
 		"CobbleCircle",
@@ -650,7 +650,7 @@ local function buildPlaza(worldFolder: Folder)
 		CFrame.new(origin.X, 0.0, origin.Z) * CFrame.Angles(0, 0, math.rad(90)),
 		COLORS.Cobble,
 		Enum.Material.Cobblestone,
-		true
+		false
 	)
 	cobble.Shape = Enum.PartType.Cylinder
 
@@ -800,14 +800,15 @@ local function buildAdoptionBarn(worldFolder: Folder)
 	barn.Name = "AdoptionBarn"
 	barn.Parent = worldFolder
 
-	-- Floor deck
+	-- Floor deck (thin decorative overlay to prevent hoof snagging)
 	makePart(
 		barn,
 		"Floor",
 		Vector3.new(36, 0.24, 24),
 		baseCF * CFrame.new(0, 0.12, 0),
 		COLORS.BarnFloor,
-		Enum.Material.WoodPlanks
+		Enum.Material.WoodPlanks,
+		false
 	)
 
 	-- Walls: back wall, left & right side walls, partial front walls leaving wide 18-stud entrance
@@ -969,14 +970,15 @@ local function buildTackShop(worldFolder: Folder)
 	shop.Name = "TackShop"
 	shop.Parent = worldFolder
 
-	-- Raised wooden deck
+	-- Raised wooden deck (thin decorative overlay to prevent hoof snagging)
 	makePart(
 		shop,
 		"Deck",
 		Vector3.new(28, 0.36, 20),
 		baseCF * CFrame.new(0, 0.18, 0),
 		COLORS.BarnFloor,
-		Enum.Material.WoodPlanks
+		Enum.Material.WoodPlanks,
+		false
 	)
 
 	-- Cozy sage & cream back/side walls
@@ -1271,14 +1273,15 @@ local function buildArena(worldFolder: Folder)
 	local halfD = 35 -- 70 deep
 	local gateHalf = 10 -- 20 studs wide entry gates
 
-	-- 90x70 sand ring with top at Y = 0.15
+	-- 90x70 sand ring with top at Y = 0.15 (decorative overlay to prevent hoof snagging)
 	makePart(
 		arena,
 		"SandFloor",
 		Vector3.new(90, 0.3, 70),
 		CFrame.new(center.X, 0.0, center.Z),
 		COLORS.Sand,
-		Enum.Material.Sand
+		Enum.Material.Sand,
+		false
 	)
 
 	-- White post-and-rail fencing with wide open South (+Z) and North (-Z) entry gates
@@ -1436,7 +1439,7 @@ local function buildTrailBrookAndCoins(worldFolder: Folder)
 				segCF,
 				COLORS.Dirt,
 				Enum.Material.Ground,
-				true
+				false
 			)
 
 			-- Occasional trail guide post with warm glow cap
@@ -1666,14 +1669,15 @@ local function buildPersonalPlot(plotsFolder: Folder, plotIndex: number, angleDe
 	local eaveY = 12.5
 	local peakH = 7.2
 
-	-- Cozy timber floor deck (top at Y = 0.08)
+	-- Cozy timber floor deck (top at Y = 0.08, decorative overlay)
 	makePart(
 		plot,
 		"BarnFloor",
 		Vector3.new(barnW, 0.16, barnD),
 		baseCF * CFrame.new(0, 0.0, 0),
 		COLORS.BarnFloor,
-		Enum.Material.WoodPlanks
+		Enum.Material.WoodPlanks,
+		false
 	)
 
 	-- Outer barn side walls (local X = -21, +21)
@@ -1790,22 +1794,23 @@ local function buildPersonalPlot(plotsFolder: Folder, plotIndex: number, angleDe
 		stallModel.Name = "Stall_" .. tostring(stallIndex)
 		stallModel.Parent = stallsFolder
 
-		-- SpawnPoint oriented facing straight out into the center aisle
-		local spawnWorld = (baseCF * CFrame.new(stallCenterX, 0.25, stallCenterZ)).Position
-		local aisleWorld = (baseCF * CFrame.new(0, 0.25, stallCenterZ)).Position
+		-- SpawnPoint oriented facing straight out into the center aisle at floor level
+		local spawnWorld = (baseCF * CFrame.new(stallCenterX, 0.08, stallCenterZ)).Position
+		local aisleWorld = (baseCF * CFrame.new(0, 0.08, stallCenterZ)).Position
 		local spawnCF = CFrame.lookAt(spawnWorld, aisleWorld)
 		makeMarker(stallModel, "SpawnPoint", spawnCF, Vector3.new(2, 1, 2))
 
-		-- Wooden half-door facing the aisle
+		-- Wooden half-door swung wide open alongside DoorPostA so horses ride straight out
 		local doorFaceCF =
 			CFrame.lookAt((baseCF * CFrame.new(doorwayX, 0, stallCenterZ)).Position, aisleWorld)
 		makePart(
 			stallModel,
 			"HalfDoor",
-			Vector3.new(7.8, 3.6, 0.45),
-			doorFaceCF * CFrame.new(0, 1.85, 0),
+			Vector3.new(3.6, 3.6, 0.45),
+			doorFaceCF * CFrame.new(-3.8, 1.85, -1.9) * CFrame.Angles(0, math.rad(72), 0),
 			COLORS.BarnDarkWood,
-			Enum.Material.WoodPlanks
+			Enum.Material.WoodPlanks,
+			false
 		)
 		-- Upper doorway framing posts
 		makePart(
@@ -1825,12 +1830,12 @@ local function buildPersonalPlot(plotsFolder: Folder, plotIndex: number, angleDe
 			Enum.Material.Wood
 		)
 
-		-- Nameplate above doorway facing the aisle
+		-- Nameplate above doorway facing proudly into the aisle
 		local nameplate = makePart(
 			stallModel,
 			"Nameplate",
 			Vector3.new(5.8, 1.35, 0.35),
-			doorFaceCF * CFrame.new(0, 8.6, 0.2),
+			doorFaceCF * CFrame.new(0, 8.6, -0.2),
 			COLORS.Cream,
 			Enum.Material.WoodPlanks
 		)
