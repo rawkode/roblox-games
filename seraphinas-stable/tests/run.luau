@@ -732,16 +732,17 @@ end)
 -- Remotes contract test
 -- =====================================================================
 
-test("Remotes: exports InitServer, WaitClient, and all 20 RemoteEvents", function()
+test("Remotes: exports InitServer, WaitClient, and all 21 RemoteEvents", function()
 	assertEqual(type(Remotes.InitServer), "function")
 	assertEqual(type(Remotes.WaitClient), "function")
-	assertEqual(#Remotes.REMOTE_NAMES, 20)
+	assertEqual(#Remotes.REMOTE_NAMES, 21)
 
 	local expected = {
 		StateSync = true,
 		CareFX = true,
 		Notification = true,
 		OpenUI = true,
+		TrailCoinCollected = true,
 		ClientReady = true,
 		ClaimStarter = true,
 		PerformCare = true,

@@ -2,6 +2,7 @@
 
 local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
@@ -332,6 +333,105 @@ local function handleCareFX(payload: any)
 	end
 end
 
+local function setCoinLocalVisible(coin: Instance, visible: boolean)
+	if coin:IsA("BasePart") then
+		coin.Transparency = if visible then 0 else 1
+	end
+	for _, desc in coin:GetDescendants() do
+		if desc:IsA("BasePart") or desc:IsA("Decal") or desc:IsA("Texture") then
+			(desc :: any).Transparency = if visible then 0 else 1
+		elseif
+			desc:IsA("Light")
+			or desc:IsA("BillboardGui")
+			or desc:IsA("SurfaceGui")
+			or desc:IsA("ParticleEmitter")
+		then
+			(desc :: any).Enabled = visible
+		end
+	end
+end
+
+local function handleTrailCoinCollected(payload: any)
+	if typeof(payload) ~= "table" then
+		return
+	end
+	local coinIndex = payload.CoinIndex
+	if typeof(coinIndex) ~= "number" then
+		return
+	end
+	local respawnSeconds = if typeof(payload.RespawnSeconds) == "number"
+		then math.max(1, payload.RespawnSeconds)
+		else 45
+
+	SoundConfig.Play("Coin")
+
+	local folder = Workspace:FindFirstChild("TrailCoins")
+	if not folder then
+		return
+	end
+	local coin = folder:FindFirstChild("Coin_" .. tostring(math.floor(coinIndex)))
+	if not coin then
+		return
+	end
+
+	setCoinLocalVisible(coin, false)
+
+	local coinPart: BasePart? = if coin:IsA("BasePart")
+		then coin
+		else coin:FindFirstChildWhichIsA("BasePart")
+	if coinPart then
+		spawnBurst(
+			coinPart,
+			Vector3.zero,
+			Color3.fromRGB(255, 224, 96),
+			Color3.fromRGB(255, 250, 200),
+			0.45,
+			4,
+			10,
+			22,
+			Vector3.new(0, 2, 0)
+		)
+		spawnFloatingPopup(
+			coinPart,
+			"+15 Horseshoes!",
+			"Trail Bonus",
+			Color3.fromRGB(255, 224, 96),
+			2.4
+		)
+	end
+
+	task.delay(respawnSeconds, function()
+		if coin.Parent then
+			setCoinLocalVisible(coin, true)
+		end
+	end)
+end
+
+local function startCoinSpinner()
+	local spinAngle = 0
+	local baseCFrames: { [BasePart]: CFrame } = {}
+	RunService.RenderStepped:Connect(function(dt: number)
+		local folder = Workspace:FindFirstChild("TrailCoins")
+		if not folder then
+			return
+		end
+		spinAngle += dt * 1.9
+		local rot = CFrame.Angles(0, spinAngle, 0)
+		for _, child in folder:GetChildren() do
+			if child:IsA("BasePart") then
+				local baseCF = baseCFrames[child]
+				if not baseCF then
+					baseCF = child.CFrame
+					baseCFrames[child] = baseCF
+				end
+				if child.Transparency < 1 then
+					child.CFrame = CFrame.new(baseCF.Position) * rot * baseCF.Rotation
+				end
+			end
+		end
+	end)
+end
+
 function CareFXController.Init(remotes: RemoteMap)
 	if initialized then
 		return
@@ -339,6 +439,8 @@ function CareFXController.Init(remotes: RemoteMap)
 	initialized = true
 
 	remotes.CareFX.OnClientEvent:Connect(handleCareFX)
+	remotes.TrailCoinCollected.OnClientEvent:Connect(handleTrailCoinCollected)
+	startCoinSpinner()
 end
 
 return CareFXController

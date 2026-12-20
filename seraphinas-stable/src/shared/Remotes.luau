@@ -8,6 +8,7 @@ local REMOTE_NAMES = {
 	"CareFX",
 	"Notification",
 	"OpenUI",
+	"TrailCoinCollected",
 
 	-- Client -> Server
 	"ClientReady",
@@ -33,6 +34,7 @@ export type RemoteMap = {
 	CareFX: RemoteEvent,
 	Notification: RemoteEvent,
 	OpenUI: RemoteEvent,
+	TrailCoinCollected: RemoteEvent,
 
 	ClientReady: RemoteEvent,
 	ClaimStarter: RemoteEvent,

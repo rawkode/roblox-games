@@ -10,13 +10,16 @@ local CareLogic = require(ReplicatedStorage.Shared.CareLogic)
 local Config = require(ReplicatedStorage.Shared.Config)
 local EconomyLogic = require(ReplicatedStorage.Shared.EconomyLogic)
 local HorseCatalog = require(ReplicatedStorage.Shared.HorseCatalog)
+local RateLimiter = require(ReplicatedStorage.Shared.RateLimiter)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 
 local HorseBuilder = require(script.Parent.HorseBuilder)
 
 type RemoteMap = Remotes.RemoteMap
 
-local HURDLE_VERIFY_RANGE = 24
+local HURDLE_VERIFY_RANGE = 18
+local HURDLE_GLOBAL_SPACING = 1.5
+local TRAIL_COIN_VERIFY_RANGE = 18
 local VALID_PANELS: { [string]: boolean } = {
 	Adoption = true,
 	TackShop = true,
@@ -32,8 +35,10 @@ local plotServiceRef: any = nil
 local ridingServiceRef: any = nil
 
 local hurdleCooldowns: { [string]: number } = {}
-local activeCoins: { [Instance]: boolean } = {}
+local lastAnyHurdleAt: { [number]: number } = {}
+local playerCoinCooldowns: { [number]: { [number]: number } } = {}
 local wiredCoins: { [Instance]: boolean } = {}
+local limiter = RateLimiter.New()
 
 local function getCharacterRoot(player: Player): BasePart?
 	local char = player.Character
@@ -48,6 +53,9 @@ local function getCharacterRoot(player: Player): BasePart?
 end
 
 local function handleAdoptHorse(player: Player, payload: any)
+	if not limiter:Check(player.UserId, "AdoptHorse", 2, 4) then
+		return
+	end
 	if type(payload) ~= "table" then
 		return
 	end
@@ -150,6 +158,9 @@ local function handleAdoptHorse(player: Player, payload: any)
 end
 
 local function handleUnlockStall(player: Player)
+	if not limiter:Check(player.UserId, "UnlockStall", 2, 4) then
+		return
+	end
 	local data = dataServiceRef.GetData(player)
 	if not data then
 		return
@@ -175,6 +186,9 @@ local function handleUnlockStall(player: Player)
 end
 
 local function handleBuyTreat(player: Player, payload: any)
+	if not limiter:Check(player.UserId, "BuyTreat", 6, 5) then
+		return
+	end
 	if type(payload) ~= "table" then
 		return
 	end
@@ -225,6 +239,9 @@ local function handleBuyTreat(player: Player, payload: any)
 end
 
 local function handleBuyTackItem(player: Player, payload: any)
+	if not limiter:Check(player.UserId, "BuyTackItem", 4, 5) then
+		return
+	end
 	if type(payload) ~= "table" then
 		return
 	end
@@ -299,6 +316,9 @@ local function handleBuyTackItem(player: Player, payload: any)
 end
 
 local function handleUpdateHorseTack(player: Player, payload: any)
+	if not limiter:Check(player.UserId, "UpdateHorseTack", 8, 5) then
+		return
+	end
 	if type(payload) ~= "table" then
 		return
 	end
@@ -415,6 +435,10 @@ local function findHurdleModel(hurdleId: number): Instance?
 end
 
 local function handleHurdleCleared(player: Player, payload: any)
+	if not limiter:Check(player.UserId, "HurdleCleared", 4, 5) then
+		return
+	end
+
 	local hurdleId: number? = nil
 	if type(payload) == "table" then
 		if type(payload.HurdleId) == "number" then
@@ -424,7 +448,13 @@ local function handleHurdleCleared(player: Player, payload: any)
 		hurdleId = math.floor(payload)
 	end
 
-	if not hurdleId then
+	if not hurdleId or hurdleId < 1 or hurdleId > Config.HURDLE_COUNT then
+		return
+	end
+
+	local now = os.clock()
+	local lastAny = lastAnyHurdleAt[player.UserId]
+	if lastAny and (now - lastAny) < HURDLE_GLOBAL_SPACING then
 		return
 	end
 
@@ -450,7 +480,8 @@ local function handleHurdleCleared(player: Player, payload: any)
 		return
 	end
 
-	local horseDist = (model.PrimaryPart.Position - trigger.Position).Magnitude
+	local horseRoot = model.PrimaryPart
+	local horseDist = (horseRoot.Position - trigger.Position).Magnitude
 	local charRoot = getCharacterRoot(player)
 	local charDist = if charRoot
 		then (charRoot.Position - trigger.Position).Magnitude
@@ -459,13 +490,26 @@ local function handleHurdleCleared(player: Player, payload: any)
 		return
 	end
 
+	-- Reject stationary horses parked next to a hurdle
+	local speed = horseRoot.AssemblyLinearVelocity.Magnitude
+	local animState = model:GetAttribute("AnimState")
+	local minJumpY = trigger.Position.Y - (trigger.Size.Y * 0.5) + 0.5
+	if
+		speed < 8
+		and horseRoot.Position.Y < minJumpY
+		and animState ~= "Jump"
+		and animState ~= "Glide"
+	then
+		return
+	end
+
 	local cdKey = string.format("%d_%d", player.UserId, hurdleId)
-	local now = os.clock()
 	local expiry = hurdleCooldowns[cdKey]
 	if expiry and now < expiry then
 		return
 	end
 	hurdleCooldowns[cdKey] = now + Config.HURDLE_COOLDOWN
+	lastAnyHurdleAt[player.UserId] = now
 
 	local prevLevel = CareLogic.CalculateBondLevel(horse.Stats.BondXP)
 	horse.Stats.BondXP += Config.HURDLE_REWARD_BOND
@@ -545,36 +589,15 @@ local function resolveTouchingPlayer(hit: BasePart): Player?
 	return nil
 end
 
-local function setCoinVisualState(
-	coin: Instance,
-	visible: boolean,
-	savedStates: { [Instance]: any }
-)
-	local function apply(inst: Instance)
-		if inst:IsA("BasePart") or inst:IsA("Decal") or inst:IsA("Texture") then
-			local visual = inst :: any
-			if savedStates[inst] == nil then
-				savedStates[inst] = visual.Transparency
-			end
-			visual.Transparency = if visible then savedStates[inst] else 1
-		elseif
-			inst:IsA("Light")
-			or inst:IsA("BillboardGui")
-			or inst:IsA("SurfaceGui")
-			or inst:IsA("ParticleEmitter")
-		then
-			local toggleable = inst :: any
-			if savedStates[inst] == nil then
-				savedStates[inst] = toggleable.Enabled
-			end
-			toggleable.Enabled = if visible then savedStates[inst] else false
-		end
+local function getCoinPosition(coin: Instance): Vector3?
+	if coin:IsA("BasePart") then
+		return coin.Position
 	end
-
-	apply(coin)
-	for _, desc in coin:GetDescendants() do
-		apply(desc)
+	local part = coin:FindFirstChildWhichIsA("BasePart")
+	if part then
+		return part.Position
 	end
+	return nil
 end
 
 local function wireTrailCoin(coin: Instance)
@@ -582,44 +605,74 @@ local function wireTrailCoin(coin: Instance)
 		return
 	end
 	wiredCoins[coin] = true
-	activeCoins[coin] = true
 
-	local savedStates: { [Instance]: any } = {}
+	local rawIndex = coin:GetAttribute("CoinIndex")
+	local coinIndex: number? = if type(rawIndex) == "number"
+		then math.floor(rawIndex)
+		else tonumber(string.match(coin.Name, "Coin_(%d+)"))
+	if not coinIndex then
+		return
+	end
 
 	local function onTouched(hit: BasePart)
-		if not activeCoins[coin] then
-			return
-		end
 		local player = resolveTouchingPlayer(hit)
 		if not player then
 			return
 		end
+
+		local userId = player.UserId
+		local perPlayer = playerCoinCooldowns[userId]
+		if not perPlayer then
+			perPlayer = {}
+			playerCoinCooldowns[userId] = perPlayer
+		end
+
+		local now = os.clock()
+		local expiry = perPlayer[coinIndex]
+		if expiry and now < expiry then
+			return
+		end
+
+		-- Distance verification defeats remote firetouchinterest exploits
+		local coinPos = getCoinPosition(coin)
+		if not coinPos then
+			return
+		end
+		local charRoot = getCharacterRoot(player)
+		local charDist = if charRoot then (charRoot.Position - coinPos).Magnitude else math.huge
+		local horseDist = math.huge
+		local mountedId = ridingServiceRef.GetMountedHorseId(player)
+		if mountedId then
+			local horseModel = horseServiceRef.GetHorseModel(mountedId)
+			if horseModel and horseModel.PrimaryPart then
+				horseDist = (horseModel.PrimaryPart.Position - coinPos).Magnitude
+			end
+		end
+		if math.min(charDist, horseDist) > TRAIL_COIN_VERIFY_RANGE then
+			return
+		end
+
 		local data = dataServiceRef.GetData(player)
 		if not data then
 			return
 		end
 
-		activeCoins[coin] = false
-		setCoinVisualState(coin, false, savedStates)
+		perPlayer[coinIndex] = now + Config.TRAIL_COIN_RESPAWN
 
 		data.Coins += Config.TRAIL_COIN_REWARD
 		dataServiceRef.MarkDirty(player)
 		dataServiceRef.SyncClient(player)
+		if remotesRef then
+			remotesRef.TrailCoinCollected:FireClient(player, {
+				CoinIndex = coinIndex,
+				RespawnSeconds = Config.TRAIL_COIN_RESPAWN,
+			})
+		end
 		dataServiceRef.Notify(
 			player,
 			string.format("Found a trail coin! +%d Horseshoes!", Config.TRAIL_COIN_REWARD),
 			"success"
 		)
-
-		task.delay(Config.TRAIL_COIN_RESPAWN, function()
-			if coin.Parent then
-				setCoinVisualState(coin, true, savedStates)
-				activeCoins[coin] = true
-			else
-				activeCoins[coin] = nil
-				wiredCoins[coin] = nil
-			end
-		end)
 	end
 
 	if coin:IsA("BasePart") then
@@ -669,7 +722,11 @@ function EconomyService.Init(
 	wireTrailCoins()
 
 	Players.PlayerRemoving:Connect(function(player: Player)
-		local prefix = tostring(player.UserId) .. "_"
+		local userId = player.UserId
+		limiter:ClearPlayer(userId)
+		lastAnyHurdleAt[userId] = nil
+		playerCoinCooldowns[userId] = nil
+		local prefix = tostring(userId) .. "_"
 		for key in hurdleCooldowns do
 			if string.sub(key, 1, #prefix) == prefix then
 				hurdleCooldowns[key] = nil

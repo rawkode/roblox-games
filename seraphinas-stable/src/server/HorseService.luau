@@ -9,6 +9,7 @@ local Workspace = game:GetService("Workspace")
 
 local EconomyLogic = require(ReplicatedStorage.Shared.EconomyLogic)
 local HorseCatalog = require(ReplicatedStorage.Shared.HorseCatalog)
+local RateLimiter = require(ReplicatedStorage.Shared.RateLimiter)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local Types = require(ReplicatedStorage.Shared.Types)
 
@@ -64,6 +65,7 @@ local horseModels: { [string]: Model } = {}
 local playerHorseIds: { [number]: { string } } = {}
 local wanderStates: { [string]: WanderState } = {}
 local tempAnims: { [string]: TempAnimEntry } = {}
+local limiter = RateLimiter.New()
 
 local rng = Random.new()
 local loopStarted = false
@@ -347,7 +349,19 @@ function HorseService.FilterHorseName(player: Player, rawName: any, fallback: st
 			return EconomyLogic.SanitizeHorseName(filteredText, fallback)
 		end
 	end
-	return sanitized
+
+	-- Only allow raw sanitized fallback in Studio; live servers must never display unfiltered text.
+	if RunService:IsStudio() then
+		return sanitized
+	end
+
+	warn(
+		string.format(
+			"[HorseService] Text filtering failed for UserId %d; falling back to safe default name.",
+			player.UserId
+		)
+	)
+	return EconomyLogic.SanitizeHorseName(fallback, "Horse")
 end
 
 function HorseService.GetHorseModel(horseId: string): Model?
@@ -515,6 +529,9 @@ function HorseService.DespawnPlayerHorses(player: Player)
 end
 
 local function handleClaimStarter(player: Player, arg1: any, arg2: any)
+	if not limiter:Check(player.UserId, "ClaimStarter", 2, 5) then
+		return
+	end
 	local data = dataServiceRef.GetData(player)
 	if not data then
 		return
@@ -579,6 +596,10 @@ local function handleClaimStarter(player: Player, arg1: any, arg2: any)
 end
 
 local function handleRenameHorse(player: Player, payload: any)
+	if not limiter:Check(player.UserId, "RenameHorse", 3, 15) then
+		dataServiceRef.Notify(player, "Please wait a moment before renaming again.", "info")
+		return
+	end
 	if type(payload) ~= "table" then
 		return
 	end
@@ -617,6 +638,9 @@ local function handleRenameHorse(player: Player, payload: any)
 end
 
 local function handleSetHorseLocation(player: Player, payload: any)
+	if not limiter:Check(player.UserId, "SetHorseLocation", 6, 5) then
+		return
+	end
 	if type(payload) ~= "table" then
 		return
 	end
@@ -717,6 +741,10 @@ function HorseService.Init(
 
 	populateAdoptionPreviews()
 	startLoops()
+
+	Players.PlayerRemoving:Connect(function(player: Player)
+		limiter:ClearPlayer(player.UserId)
+	end)
 
 	local _ = remotesRef
 end

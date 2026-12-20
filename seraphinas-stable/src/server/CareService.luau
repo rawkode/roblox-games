@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local CareLogic = require(ReplicatedStorage.Shared.CareLogic)
 local Config = require(ReplicatedStorage.Shared.Config)
 local HorseCatalog = require(ReplicatedStorage.Shared.HorseCatalog)
+local RateLimiter = require(ReplicatedStorage.Shared.RateLimiter)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local Types = require(ReplicatedStorage.Shared.Types)
 
@@ -44,6 +45,7 @@ local horseServiceRef: any = nil
 local _plotServiceRef: any = nil
 
 local cooldowns: { [string]: number } = {}
+local limiter = RateLimiter.New()
 local loopsStarted = false
 
 local function getCooldownKey(userId: number, horseId: string, action: string): string
@@ -319,6 +321,9 @@ local function performCareInternal(
 end
 
 local function handlePerformCare(player: Player, payload: any)
+	if not limiter:Check(player.UserId, "PerformCare", 10, 5) then
+		return
+	end
 	if type(payload) ~= "table" then
 		return
 	end
@@ -426,6 +431,7 @@ function CareService.Init(remotes: RemoteMap, dataService: any, horseService: an
 	remotes.PerformCare.OnServerEvent:Connect(handlePerformCare)
 	ProximityPromptService.PromptTriggered:Connect(handlePromptTriggered)
 	Players.PlayerRemoving:Connect(function(player: Player)
+		limiter:ClearPlayer(player.UserId)
 		local prefix = tostring(player.UserId) .. "_"
 		for key in cooldowns do
 			if string.sub(key, 1, #prefix) == prefix then

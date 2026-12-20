@@ -4,6 +4,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
+local RateLimiter = require(ReplicatedStorage.Shared.RateLimiter)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 
 type RemoteMap = Remotes.RemoteMap
@@ -35,6 +36,7 @@ local plotServiceRef: any = nil
 local mountedByPlayer: { [number]: string } = {}
 local riderByHorse: { [string]: number } = {}
 local riderConns: { [number]: RiderConnections } = {}
+local limiter = RateLimiter.New()
 local sanityLoopStarted = false
 
 local function getCharacterParts(player: Player): (Model?, Humanoid?, BasePart?)
@@ -203,6 +205,9 @@ function RidingService.ForceDismount(player: Player)
 end
 
 local function handleMountHorse(player: Player, payload: any)
+	if not limiter:Check(player.UserId, "MountHorse", 4, 4) then
+		return
+	end
 	if type(payload) ~= "table" then
 		return
 	end
@@ -302,10 +307,17 @@ local function handleMountHorse(player: Player, payload: any)
 end
 
 local function handleDismountHorse(player: Player)
+	if not limiter:Check(player.UserId, "DismountHorse", 4, 4) then
+		return
+	end
 	RidingService.ForceDismount(player)
 end
 
 local function handleWhistleHorse(player: Player, payload: any)
+	if not limiter:Check(player.UserId, "WhistleHorse", 1, 2) then
+		dataServiceRef.Notify(player, "Give your horse a second!", "info")
+		return
+	end
 	local data = dataServiceRef.GetData(player)
 	if not data or #data.Horses == 0 then
 		dataServiceRef.Notify(player, "Claim your starter horse first!", "warning")
@@ -403,6 +415,9 @@ local function handleWhistleHorse(player: Player, payload: any)
 end
 
 local function handleTeleportHome(player: Player)
+	if not limiter:Check(player.UserId, "TeleportHome", 1, 3) then
+		return
+	end
 	local plot = plotServiceRef.GetPlayerPlot(player)
 	if not plot or not plot.Model then
 		dataServiceRef.Notify(player, "Your stable plot isn't assigned yet.", "warning")
@@ -450,6 +465,9 @@ local function handleTeleportHome(player: Player)
 end
 
 local function handleSetHorseAnimState(player: Player, payload: any)
+	if not limiter:Check(player.UserId, "SetHorseAnimState", 12, 1) then
+		return
+	end
 	if type(payload) ~= "table" then
 		return
 	end
@@ -513,6 +531,10 @@ function RidingService.Init(
 	remotes.WhistleHorse.OnServerEvent:Connect(handleWhistleHorse)
 	remotes.TeleportHome.OnServerEvent:Connect(handleTeleportHome)
 	remotes.SetHorseAnimState.OnServerEvent:Connect(handleSetHorseAnimState)
+
+	Players.PlayerRemoving:Connect(function(player: Player)
+		limiter:ClearPlayer(player.UserId)
+	end)
 
 	startSpeedSanityLoop()
 end
