@@ -1575,11 +1575,11 @@ local function testGroundLayers()
 	end
 
 	local surfaces: { Surface } = {}
-	for _, root in worldWorkspace:GetChildren() do
-		if root.Name == "Moose" then
+	for _, folder in worldWorkspace:GetChildren() do
+		if folder.Name == "Moose" then
 			continue -- Animals move; only the fixed scenery is checked
 		end
-		for _, part in root:GetDescendants() do
+		for _, part in folder:GetDescendants() do
 			local surface = surfaceOf(part)
 			if surface and surface.Top < 0.6 then
 				table.insert(surfaces, surface)
