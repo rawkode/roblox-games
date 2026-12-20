@@ -57,8 +57,16 @@ local function createModuleLoader()
 		return result
 	end
 
-	local moduleNames =
-		{ "Types", "Config", "HorseCatalog", "CareLogic", "EconomyLogic", "Remotes" }
+	local moduleNames = {
+		"Types",
+		"Config",
+		"HorseCatalog",
+		"CareLogic",
+		"EconomyLogic",
+		"SessionDataLogic",
+		"RateLimiter",
+		"Remotes",
+	}
 	for _, name in moduleNames do
 		local node = {
 			Name = name,
@@ -147,6 +155,8 @@ local Config = loadShared("Config")
 local HorseCatalog = loadShared("HorseCatalog")
 local CareLogic = loadShared("CareLogic")
 local EconomyLogic = loadShared("EconomyLogic")
+local SessionDataLogic = loadShared("SessionDataLogic")
+local RateLimiter = loadShared("RateLimiter")
 
 -- Confirm Remotes.luau compiles cleanly without executing Roblox globals at top level
 local remotesSource = fs.readFile(SHARED_DIR .. "/Remotes.luau")
@@ -766,6 +776,316 @@ test("Remotes: exports InitServer, WaitClient, and all 21 RemoteEvents", functio
 	end
 	assertEqual(next(expected), nil, "all expected remotes present")
 end)
+
+-- =====================================================================
+-- SessionDataLogic Tests
+-- =====================================================================
+
+test(
+	"SessionDataLogic: acquire, conflict protection, expiry, save, release, and legacy unwrap",
+	function()
+		local t0 = 1_700_000_000
+
+		-- 1. Fresh nil record acquires cleanly
+		local status1, env1, data1 = SessionDataLogic.TryAcquireLock(nil, "ServerA", t0)
+		assertEqual(status1, "acquired")
+		assertEqual(data1, nil)
+		assertTrue(env1 ~= nil and env1.Lock ~= nil and env1.Lock.JobId == "ServerA")
+
+		-- Populate save on ServerA
+		local profile = EconomyLogic.CreateDefaultPlayerData(t0)
+		profile.Coins = 420
+		local canSaveA, savedEnvA =
+			SessionDataLogic.TransformSave(env1, profile, "ServerA", t0 + 10, false)
+		assertTrue(canSaveA)
+		assertTrue(savedEnvA ~= nil and savedEnvA.Data.Coins == 420)
+		assertTrue(savedEnvA.Lock ~= nil and savedEnvA.Lock.JobId == "ServerA")
+
+		-- 2. Active lock held by ServerA blocks ServerB
+		local statusB, envB = SessionDataLogic.TryAcquireLock(savedEnvA, "ServerB", t0 + 60)
+		assertEqual(statusB, "locked")
+		assertEqual(envB, nil)
+
+		-- ServerB cannot overwrite ServerA's active lock
+		local wiped = EconomyLogic.CreateDefaultPlayerData(t0 + 60)
+		local canSaveB, savedEnvB =
+			SessionDataLogic.TransformSave(savedEnvA, wiped, "ServerB", t0 + 60, false)
+		assertEqual(canSaveB, false)
+		assertEqual(savedEnvB, nil)
+
+		-- ServerB cannot release ServerA's lock
+		local relB, relEnvB = SessionDataLogic.TransformReleaseOnly(savedEnvA, "ServerB")
+		assertEqual(relB, false)
+		assertEqual(relEnvB, nil)
+
+		-- 3. Same JobId refreshes and saves with releaseLock=true
+		local canRelSaveA, releasedEnv =
+			SessionDataLogic.TransformSave(savedEnvA, profile, "ServerA", t0 + 90, true)
+		assertTrue(canRelSaveA)
+		assertTrue(releasedEnv ~= nil and releasedEnv.Lock == nil)
+		assertEqual(releasedEnv.Data.Coins, 420)
+
+		-- 4. Expired lock (>= TTL) is safely stolen preserving existing data
+		local expiredEnv = {
+			Lock = { JobId = "DeadServer", AcquiredAt = t0 },
+			Data = profile,
+		}
+		local statusC, envC, dataC = SessionDataLogic.TryAcquireLock(
+			expiredEnv,
+			"ServerC",
+			t0 + SessionDataLogic.SESSION_LOCK_TTL
+		)
+		assertEqual(statusC, "acquired")
+		assertTrue(envC ~= nil and envC.Lock ~= nil and envC.Lock.JobId == "ServerC")
+		assertEqual(dataC.Coins, 420)
+
+		-- 5. TransformReleaseOnly clears own lock without modifying data
+		local relC, relEnvC = SessionDataLogic.TransformReleaseOnly(envC, "ServerC")
+		assertTrue(relC)
+		assertTrue(relEnvC ~= nil and relEnvC.Lock == nil)
+		assertEqual(relEnvC.Data.Coins, 420)
+
+		-- 6. Legacy unwrapped PlayerData migrates cleanly
+		local legLock, legData = SessionDataLogic.UnwrapEnvelope(profile)
+		assertEqual(legLock, nil)
+		assertEqual(legData.Coins, 420)
+		local legStatus, legEnv, legLoaded = SessionDataLogic.TryAcquireLock(profile, "ServerD", t0)
+		assertEqual(legStatus, "acquired")
+		assertTrue(legEnv ~= nil and legEnv.Lock ~= nil and legEnv.Lock.JobId == "ServerD")
+		assertEqual(legLoaded.Coins, 420)
+	end
+)
+
+-- =====================================================================
+-- RateLimiter Tests
+-- =====================================================================
+
+test("RateLimiter: sliding window allows quota, blocks burst, recovers, and clears", function()
+	local rl = RateLimiter.New()
+	assertTrue(rl:Check(101, "RenameHorse", 3, 15, 100))
+	assertTrue(rl:Check(101, "RenameHorse", 3, 15, 102))
+	assertTrue(rl:Check(101, "RenameHorse", 3, 15, 105))
+	assertEqual(rl:Check(101, "RenameHorse", 3, 15, 106), false, "4th call blocked")
+
+	-- Other player unaffected
+	assertTrue(rl:Check(202, "RenameHorse", 3, 15, 106))
+
+	-- Recovers once oldest timestamp falls out of window
+	assertTrue(rl:Check(101, "RenameHorse", 3, 15, 115.1))
+
+	-- ClearPlayer resets quota cleanly
+	rl:ClearPlayer(101)
+	assertTrue(rl:Check(101, "RenameHorse", 3, 15, 115.2))
+	assertTrue(rl:Check(101, "RenameHorse", 3, 15, 115.3))
+	assertTrue(rl:Check(101, "RenameHorse", 3, 15, 115.4))
+end)
+
+-- =====================================================================
+-- Jump Physics Clearance Tests
+-- =====================================================================
+
+test(
+	"Physics: every breed cleanly clears the 2.84-stud arena hurdle under Roblox gravity",
+	function()
+		local GRAVITY = 196.2
+		local HURDLE_TOP_Y = 2.84
+		for _, breed in HorseCatalog.Breeds do
+			local jp = breed.Stats.JumpPower
+			local apex = (jp * jp) / (2 * GRAVITY)
+			assertTrue(
+				apex >= 4.5,
+				string.format("%s apex %.2f studs must be >= 4.5", breed.Id, apex)
+			)
+			assertTrue(
+				apex > HURDLE_TOP_Y + 1.5,
+				string.format(
+					"%s apex %.2f clears %.2f hurdle with margin",
+					breed.Id,
+					apex,
+					HURDLE_TOP_Y
+				)
+			)
+		end
+	end
+)
+
+-- =====================================================================
+-- End-to-End Headless Gameplay Simulation
+-- =====================================================================
+
+test(
+	"E2E simulation: full stable progression, server-hop session locking, and outage safety",
+	function()
+		local mockStore: { [string]: any } = {}
+		local t = 1_700_000_000
+		local userId = 424242
+		local key = "Player_" .. tostring(userId)
+		local rl = RateLimiter.New()
+
+		-- ServerA: Player joins and acquires lock
+		local sA, envA, rawA = SessionDataLogic.TryAcquireLock(mockStore[key], "ServerA", t)
+		assertEqual(sA, "acquired")
+		mockStore[key] = envA
+		local pA = EconomyLogic.SanitizePlayerData(rawA, t)
+		assertEqual(pA.Coins, Config.STARTING_COINS)
+		assertEqual(pA.HasClaimedStarter, false)
+
+		-- Claim starter horse (Maple / Quarter Horse)
+		local preset = HorseCatalog.StarterPresetsById.maple
+		local hasFree, stallIdx = EconomyLogic.HasFreeStall(pA)
+		assertTrue(hasFree and stallIdx == 1)
+		local starterName = EconomyLogic.SanitizeHorseName("  Maple Star  ", preset.Name)
+		local starter = EconomyLogic.CreateHorseRecord(
+			"horse-starter-1",
+			starterName,
+			preset.BreedId,
+			preset.CoatId,
+			preset.MarkingId,
+			preset.ManeId,
+			stallIdx :: number,
+			t
+		)
+		table.insert(pA.Horses, starter)
+		pA.HasClaimedStarter = true
+		pA.ActiveHorseId = starter.Id
+
+		-- Run care loop (Feed Hay, Buy & Feed Apple, Brush, Water, Hooves, Pet)
+		local hayRes = CareLogic.ComputeCareAction(starter.Stats, "Feed", "hay", t)
+		assertTrue(hayRes.Success)
+		starter.Stats = hayRes.Stats
+		pA.Coins += hayRes.CoinReward
+
+		local appleInfo = HorseCatalog.TreatsById.apple
+		assertTrue(pA.Coins >= appleInfo.Price)
+		pA.Coins -= appleInfo.Price
+		pA.Treats.apple = (pA.Treats.apple or 0) + 1
+		local appleRes = CareLogic.ComputeCareAction(starter.Stats, "Feed", "apple", t + 5)
+		assertTrue(appleRes.Success and appleRes.ConsumeTreat)
+		pA.Treats.apple -= 1
+		starter.Stats = appleRes.Stats
+		pA.Coins += appleRes.CoinReward
+
+		for _, action in { "Brush", "Water", "Hooves", "Pet" } do
+			local res = CareLogic.ComputeCareAction(starter.Stats, action :: any, nil, t + 10)
+			assertTrue(res.Success)
+			starter.Stats = res.Stats
+			pA.Coins += res.CoinReward
+		end
+
+		-- Verify Hooves speed buff is active
+		local baseSpd = HorseCatalog.BreedsById[starter.BreedId].Stats.TopSpeed
+		local buffedSpd = CareLogic.GetEffectiveTopSpeed(baseSpd, starter.Stats, t + 15)
+		assertNear(buffedSpd, baseSpd * Config.HOOF_BUFF_SPEED_MULT, 1e-4, "hoof buff active")
+
+		-- Simulate active riding: hurdle jumps + trail coins until enough coins for Unicorn + Pegasus + Stall 3
+		for round = 1, 90 do
+			local nowStep = t + 20 + round * 10
+			if rl:Check(userId, "HurdleCleared", 4, 5, nowStep) then
+				pA.Coins += Config.HURDLE_REWARD_COINS
+				starter.Stats.BondXP += Config.HURDLE_REWARD_BOND
+				starter.Stats.BondLevel = CareLogic.CalculateBondLevel(starter.Stats.BondXP)
+			end
+			pA.Coins += Config.TRAIL_COIN_REWARD
+		end
+		assertTrue(starter.Stats.BondLevel >= 5, "bond level progressed from riding")
+
+		-- Unlock Stall 3
+		local canUnlock, nextStall, unlockCost = EconomyLogic.CanUnlockNextStall(pA)
+		assertTrue(canUnlock and nextStall == 3 and unlockCost ~= nil)
+		pA.Coins -= unlockCost :: number
+		pA.UnlockedStalls = nextStall :: number
+
+		-- Adopt custom Unicorn (Stall 2) and Pegasus (Stall 3)
+		local uniCost = EconomyLogic.CalculateAdoptionCost(
+			"unicorn",
+			"rose_quartz",
+			"starry_shimmer",
+			"pastel_rainbow"
+		)
+		assertTrue(uniCost ~= nil and pA.Coins >= uniCost)
+		pA.Coins -= uniCost :: number
+		local _, uniStall = EconomyLogic.HasFreeStall(pA)
+		assertEqual(uniStall, 2)
+		local unicorn = EconomyLogic.CreateHorseRecord(
+			"horse-uni-2",
+			"Luna",
+			"unicorn",
+			"rose_quartz",
+			"starry_shimmer",
+			"pastel_rainbow",
+			uniStall :: number,
+			t + 1000
+		)
+		table.insert(pA.Horses, unicorn)
+
+		local pegCost =
+			EconomyLogic.CalculateAdoptionCost("pegasus", "sky_blue", "white_socks", "silver")
+		assertTrue(pegCost ~= nil and pA.Coins >= pegCost)
+		pA.Coins -= pegCost :: number
+		local _, pegStall = EconomyLogic.HasFreeStall(pA)
+		assertEqual(pegStall, 3)
+		local pegasus = EconomyLogic.CreateHorseRecord(
+			"horse-peg-3",
+			"Zephyr",
+			"pegasus",
+			"sky_blue",
+			"white_socks",
+			"silver",
+			pegStall :: number,
+			t + 1000
+		)
+		table.insert(pA.Horses, pegasus)
+
+		-- Buy and equip Flower Crown + a pastel tack color on Luna
+		local pastelColor = HorseCatalog.TackColorsById.blush_pink or HorseCatalog.TackColors[3]
+		local crown = HorseCatalog.AccessoriesById.flower_crown
+		assertTrue(pA.Coins >= pastelColor.Price + crown.Price)
+		pA.Coins -= pastelColor.Price
+		pA.UnlockedTack.Colors[pastelColor.Id] = true
+		pA.Coins -= crown.Price
+		pA.UnlockedTack.Accessories[crown.Id] = true
+		assertTrue(EconomyLogic.IsTackUnlocked(pA, "color", pastelColor.Id))
+		assertTrue(EconomyLogic.IsTackUnlocked(pA, "accessory", crown.Id))
+		unicorn.Tack.BlanketColorId = pastelColor.Id
+		unicorn.Tack.AccessoryId = crown.Id
+
+		-- Rename starter horse and confirm gentle decay never drops effective speed below 70%
+		starter.Name = EconomyLogic.SanitizeHorseName("Golden Maple", "Maple")
+		local tiredStats = CareLogic.ApplyDecay(starter.Stats, 6000) -- 100 minutes
+		local tiredSpeed = CareLogic.GetEffectiveTopSpeed(baseSpd, tiredStats, t + 9999)
+		assertTrue(tiredSpeed >= baseSpd * 0.7 - 1e-4, "non-punitive speed floor >= 70%")
+
+		-- Save & release lock on ServerA
+		local savedOk, savedEnv =
+			SessionDataLogic.TransformSave(mockStore[key], pA, "ServerA", t + 1050, true)
+		assertTrue(savedOk)
+		mockStore[key] = savedEnv
+		local expectedCoins = pA.Coins
+
+		-- ServerB: Player hops servers and reloads exact state cleanly
+		local sB, envB, rawB = SessionDataLogic.TryAcquireLock(mockStore[key], "ServerB", t + 1060)
+		assertEqual(sB, "acquired")
+		mockStore[key] = envB
+		local pB = EconomyLogic.SanitizePlayerData(rawB, t + 1060)
+		assertEqual(pB.Coins, expectedCoins)
+		assertEqual(pB.UnlockedStalls, 3)
+		assertEqual(#pB.Horses, 3)
+		assertEqual(pB.Horses[1].Name, "Golden Maple")
+		assertEqual(pB.Horses[2].BreedId, "unicorn")
+		assertEqual(pB.Horses[2].Tack.AccessoryId, "flower_crown")
+		assertEqual(pB.Horses[3].BreedId, "pegasus")
+		assertTrue(pB.UnlockedTack.Colors[pastelColor.Id] == true)
+
+		-- ServerC tries to load while ServerB holds lock -> refused & cannot wipe!
+		local sC = SessionDataLogic.TryAcquireLock(mockStore[key], "ServerC", t + 1100)
+		assertEqual(sC, "locked")
+		local wipeAttempt = EconomyLogic.CreateDefaultPlayerData(t + 1100)
+		local canWipe =
+			SessionDataLogic.TransformSave(mockStore[key], wipeAttempt, "ServerC", t + 1100, false)
+		assertEqual(canWipe, false)
+		assertEqual(mockStore[key].Data.Coins, expectedCoins)
+	end
+)
 
 -- Summary
 print("")

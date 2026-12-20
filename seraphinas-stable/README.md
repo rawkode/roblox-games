@@ -91,3 +91,16 @@ selene src tests
 - [ ] **Tack Shop**: Visit the Tack Shop (`55, 0, -55`), purchase treats (Apple, Carrot, Golden Sugar), unlock tack colors and accessories (mane bows, flower crown, starlight ribbon, saddlebags), and equip them on your active horse.
 - [ ] **Persistence**: With Studio API Services enabled, leave and rejoin a playtest session and verify coins, horses, stalls, treats, tack, and stats are restored.
 - [ ] **Multiplayer Smoke Test**: Run **Test → Local Server (2 Players)** in Studio and verify each player receives their own plot, horses render/replicate smoothly, and care/shop actions stay isolated per player.
+
+## Production Hardening Safeguards
+
+- **`ClientReady` Handshake**: Clients fire `ClientReady` only after all controllers and UI listeners connect (with automatic retry), eliminating missed initial `StateSync` races.
+- **`UpdateAsync` Session Locking & Dirty Tracking**: `SessionDataLogic` + `DataService` wrap saves in a lock envelope (`SESSION_LOCK_TTL = 300s`), block overwrites during transient DataStore outages or active locks on other servers, skip clean autosaves, respect `UpdateAsync` request budgets, and safely release locks on mid-load disconnects.
+- **Live Text Moderation Compliance**: `HorseService.FilterHorseName` strictly falls back to the safe default horse name on live server filtering errors (raw sanitized fallback is Studio-only).
+- **Rate Limiting & Anti-Exploit Checks**: `RateLimiter` protects gameplay and `TextService` remotes from spam; `HurdleCleared` checks valid hurdle IDs, proximity, global spacing, and movement/jump state; `TrailCoins` are tracked per-player with distance validation against `firetouchinterest` exploits.
+- **Physics & Hurdle Clearance**: All 10 breeds' `JumpPower` values (`44–60`) clear the `2.84`-stud arena hurdles under Roblox gravity (`196.2 studs/s²`), thin floor overlays are non-colliding, and stall half-doors swing wide open so horses ride straight out.
+- **Headless Verification & CI**: `lune run tests/run.luau` executes pure-Luau unit tests plus a full headless E2E gameplay simulation, and `.github/workflows/ci.yml` runs `stylua`, `selene`, `lune`, and `rojo build` on every push and PR.
+
+## Adding Custom Audio
+
+`src/client/SoundConfig.luau` ships with safe empty placeholders (`""`) so there are zero broken asset errors. Replace any key (`Feed`, `Brush`, `Water`, `Hooves`, `Pet`, `Jump`, `Hurdle`, `Coin`, `Whistle`, `Adopt`, `LevelUp`, `ButtonClick`) with your own `"rbxassetid://<ID>"` string to enable sound effects.
