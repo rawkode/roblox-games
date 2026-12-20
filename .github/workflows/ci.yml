@@ -21,8 +21,14 @@ jobs:
       - name: Install Rokit & pinned Roblox toolchain
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          curl -sSf https://raw.githubusercontent.com/rojo-rbx/rokit/main/scripts/install.sh | bash
+          mkdir -p "$HOME/.rokit/bin"
+          curl -fsSL -o /tmp/rokit.zip \
+            "https://github.com/rojo-rbx/rokit/releases/download/v1.2.0/rokit-1.2.0-linux-x86_64.zip"
+          unzip -oq /tmp/rokit.zip rokit -d "$HOME/.rokit/bin"
+          chmod +x "$HOME/.rokit/bin/rokit"
+          rm -f /tmp/rokit.zip
           echo "$HOME/.rokit/bin" >> "$GITHUB_PATH"
           "$HOME/.rokit/bin/rokit" install --no-trust-check
 
