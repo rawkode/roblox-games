@@ -4,6 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local Icons = require(ReplicatedStorage.Shared.Icons)
 
 export type PlotHandle = {
 	PlotIndex: number,
@@ -89,7 +90,7 @@ end
 
 local function resetPlotModel(plotModel: Model)
 	plotModel:SetAttribute("OwnerUserId", 0)
-	setPlotSignText(plotModel, "Available Ranch")
+	setPlotSignText(plotModel, Icons.Home)
 
 	for stallIndex = 1, Config.MAX_STALLS do
 		local isLocked = stallIndex > Config.STARTING_STALLS
@@ -98,9 +99,7 @@ local function resetPlotModel(plotModel: Model)
 		PlotService.UpdateStallNameplate(
 			plotModel,
 			stallIndex,
-			if isLocked
-				then "Stall " .. tostring(stallIndex) .. " (Locked)"
-				else "Stall " .. tostring(stallIndex) .. " (Empty)"
+			Icons.StallPlate(stallIndex, isLocked)
 		)
 	end
 end
@@ -159,7 +158,7 @@ function PlotService.AssignPlot(player: Player, unlockedStalls: number?): PlotHa
 				local labelName = if player.DisplayName ~= ""
 					then player.DisplayName
 					else player.Name
-				setPlotSignText(model, labelName .. "'s Ranch")
+				setPlotSignText(model, Icons.Home .. " " .. labelName)
 
 				PlotService.UpdateUnlockedStalls(player, unlockedStalls or Config.STARTING_STALLS)
 				return {
@@ -222,8 +221,8 @@ function PlotService.UpdateUnlockedStalls(player: Player, unlockedStalls: number
 
 		local label = getStallNameplateLabel(handle.Model, stallIndex)
 		if label then
-			local lockedText = "Stall " .. tostring(stallIndex) .. " (Locked)"
-			local emptyText = "Stall " .. tostring(stallIndex) .. " (Empty)"
+			local lockedText = Icons.StallPlate(stallIndex, true)
+			local emptyText = Icons.StallPlate(stallIndex, false)
 			if isLocked then
 				label.Text = lockedText
 			elseif label.Text == "" or label.Text == lockedText then

@@ -660,7 +660,8 @@ function DataService.SyncClient(player: Player, extra: { [string]: any }?)
 	remotes.StateSync:FireClient(player, payload)
 end
 
-function DataService.Notify(player: Player, message: string, kind: string?)
+-- `icon` is the picture shown beside the message; without one, the client picks one from `kind`
+function DataService.Notify(player: Player, message: string, kind: string?, icon: string?)
 	local remotes = remotesRef
 	if not remotes then
 		return
@@ -668,6 +669,7 @@ function DataService.Notify(player: Player, message: string, kind: string?)
 	remotes.Notification:FireClient(player, {
 		Message = message,
 		Kind = if kind and kind ~= "" then kind else "info",
+		Icon = icon,
 	})
 end
 

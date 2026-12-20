@@ -88,6 +88,7 @@ jobs:
         run: |
           lune run tests/run.luau
           lune run tests/regression.luau
+          lune run tests/ui.luau
 
       - name: Build place file (Rojo)
         run: rojo build default.project.json -o calebs-moose-ranch.rbxl

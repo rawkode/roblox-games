@@ -9,6 +9,7 @@ local Workspace = game:GetService("Workspace")
 local CareLogic = require(ReplicatedStorage.Shared.CareLogic)
 local Config = require(ReplicatedStorage.Shared.Config)
 local EconomyLogic = require(ReplicatedStorage.Shared.EconomyLogic)
+local Icons = require(ReplicatedStorage.Shared.Icons)
 local MonetizationConfig = require(ReplicatedStorage.Shared.MonetizationConfig)
 local MooseCatalog = require(ReplicatedStorage.Shared.MooseCatalog)
 local RateLimiter = require(ReplicatedStorage.Shared.RateLimiter)
@@ -59,7 +60,12 @@ end
 local function handleAdoptMoose(player: Player, payload: any)
 	local userId = player.UserId
 	if adoptingInFlight[userId] then
-		dataServiceRef.Notify(player, "Please wait for your adoption to finish!", "info")
+		dataServiceRef.Notify(
+			player,
+			"Please wait for your adoption to finish!",
+			"info",
+			Icons.Wait
+		)
 		return
 	end
 	if not limiter:Check(userId, "AdoptMoose", 2, 4) then
@@ -100,7 +106,8 @@ local function handleAdoptMoose(player: Player, payload: any)
 		dataServiceRef.Notify(
 			player,
 			"All unlocked stalls are full! Unlock another stall first.",
-			"warning"
+			"warning",
+			Icons.Stall .. Icons.No
 		)
 		return
 	end
@@ -111,7 +118,8 @@ local function handleAdoptMoose(player: Player, payload: any)
 		dataServiceRef.Notify(
 			player,
 			"Caleb's King Moose is an exclusive moose just for Caleb (the game owner)!",
-			"warning"
+			"warning",
+			Icons.Crown .. Icons.Locked
 		)
 		return
 	end
@@ -127,7 +135,8 @@ local function handleAdoptMoose(player: Player, payload: any)
 		dataServiceRef.Notify(
 			player,
 			string.format("You need %d Pinecones to adopt this moose.", cost),
-			"warning"
+			"warning",
+			Icons.Coin .. Icons.No
 		)
 		return
 	end
@@ -147,7 +156,8 @@ local function handleAdoptMoose(player: Player, payload: any)
 			dataServiceRef.Notify(
 				player,
 				"All unlocked stalls are full! Unlock another stall first.",
-				"warning"
+				"warning",
+				Icons.Stall .. Icons.No
 			)
 			return
 		end
@@ -156,7 +166,8 @@ local function handleAdoptMoose(player: Player, payload: any)
 			dataServiceRef.Notify(
 				player,
 				string.format("You need %d Pinecones to adopt this moose.", cost),
-				"warning"
+				"warning",
+				Icons.Coin .. Icons.No
 			)
 			return
 		end
@@ -183,7 +194,11 @@ local function handleAdoptMoose(player: Player, payload: any)
 
 		local plot = plotServiceRef.GetPlayerPlot(player)
 		if plot and plot.Model then
-			plotServiceRef.UpdateStallNameplate(plot.Model, stallIndex, mooseRecord.Name)
+			plotServiceRef.UpdateStallNameplate(
+				plot.Model,
+				stallIndex,
+				Icons.Moose .. " " .. mooseRecord.Name
+			)
 		end
 
 		if remotesRef then
@@ -202,7 +217,8 @@ local function handleAdoptMoose(player: Player, payload: any)
 				mooseRecord.Name,
 				stallIndex
 			),
-			"success"
+			"success",
+			Icons.Moose .. Icons.Party
 		)
 	end)
 	adoptingInFlight[userId] = nil
@@ -227,7 +243,12 @@ local function handleUnlockStall(player: Player)
 
 	local canUnlock, nextStall, cost, err = EconomyLogic.CanUnlockNextStall(data)
 	if not canUnlock or not nextStall or not cost then
-		dataServiceRef.Notify(player, err or "Cannot unlock another stall right now.", "warning")
+		dataServiceRef.Notify(
+			player,
+			err or "Cannot unlock another stall right now.",
+			"warning",
+			Icons.Locked
+		)
 		return
 	end
 
@@ -240,7 +261,8 @@ local function handleUnlockStall(player: Player)
 	dataServiceRef.Notify(
 		player,
 		string.format("Stall %d is now unlocked and ready!", nextStall),
-		"success"
+		"success",
+		Icons.Unlock
 	)
 end
 
@@ -284,7 +306,8 @@ local function handleBuyTreat(player: Player, payload: any)
 		dataServiceRef.Notify(
 			player,
 			string.format("You need %d Pinecones for that!", totalCost),
-			"warning"
+			"warning",
+			Icons.Coin .. Icons.No
 		)
 		return
 	end
@@ -294,7 +317,12 @@ local function handleBuyTreat(player: Player, payload: any)
 	dataServiceRef.MarkDirty(player)
 
 	dataServiceRef.SyncClient(player)
-	dataServiceRef.Notify(player, string.format("Bought %dx %s!", qty, treatInfo.Name), "success")
+	dataServiceRef.Notify(
+		player,
+		string.format("Bought %dx %s!", qty, treatInfo.Name),
+		"success",
+		Icons.Treats[treatInfo.Id]
+	)
 end
 
 local function handleBuyTackItem(player: Player, payload: any)
@@ -324,14 +352,15 @@ local function handleBuyTackItem(player: Player, payload: any)
 			return
 		end
 		if EconomyLogic.IsTackUnlocked(data, "color", itemId) then
-			dataServiceRef.Notify(player, "You already own " .. info.Name .. "!", "info")
+			dataServiceRef.Notify(player, "You already own " .. info.Name .. "!", "info", Icons.Yes)
 			return
 		end
 		if data.Coins < info.Price then
 			dataServiceRef.Notify(
 				player,
 				string.format("You need %d Pinecones for %s.", info.Price, info.Name),
-				"warning"
+				"warning",
+				Icons.Coin .. Icons.No
 			)
 			return
 		end
@@ -343,7 +372,8 @@ local function handleBuyTackItem(player: Player, payload: any)
 		dataServiceRef.Notify(
 			player,
 			string.format("Unlocked %s gear color!", info.Name),
-			"success"
+			"success",
+			Icons.Gear
 		)
 	elseif lowerType == "accessory" then
 		local info = MooseCatalog.AccessoriesById[itemId]
@@ -352,14 +382,15 @@ local function handleBuyTackItem(player: Player, payload: any)
 			return
 		end
 		if EconomyLogic.IsTackUnlocked(data, "accessory", itemId) then
-			dataServiceRef.Notify(player, "You already own " .. info.Name .. "!", "info")
+			dataServiceRef.Notify(player, "You already own " .. info.Name .. "!", "info", Icons.Yes)
 			return
 		end
 		if data.Coins < info.Price then
 			dataServiceRef.Notify(
 				player,
 				string.format("You need %d Pinecones for %s.", info.Price, info.Name),
-				"warning"
+				"warning",
+				Icons.Coin .. Icons.No
 			)
 			return
 		end
@@ -368,7 +399,12 @@ local function handleBuyTackItem(player: Player, payload: any)
 		data.UnlockedTack.Accessories[itemId] = true
 		dataServiceRef.MarkDirty(player)
 		dataServiceRef.SyncClient(player)
-		dataServiceRef.Notify(player, string.format("Unlocked %s!", info.Name), "success")
+		dataServiceRef.Notify(
+			player,
+			string.format("Unlocked %s!", info.Name),
+			"success",
+			Icons.Accessories[info.Id]
+		)
 	else
 		dataServiceRef.Notify(player, "Unknown gear item type.", "error")
 	end
@@ -420,7 +456,12 @@ local function handleUpdateMooseTack(player: Player, payload: any)
 		or not EconomyLogic.IsTackUnlocked(data, "color", bridleId)
 		or not EconomyLogic.IsTackUnlocked(data, "accessory", accessoryId)
 	then
-		dataServiceRef.Notify(player, "Unlock that gear item in the shop first!", "warning")
+		dataServiceRef.Notify(
+			player,
+			"Unlock that gear item in the shop first!",
+			"warning",
+			Icons.Locked
+		)
 		return
 	end
 
@@ -438,7 +479,12 @@ local function handleUpdateMooseTack(player: Player, payload: any)
 	end
 
 	dataServiceRef.SyncClient(player)
-	dataServiceRef.Notify(player, string.format("Updated %s's gear!", moose.Name), "success")
+	dataServiceRef.Notify(
+		player,
+		string.format("Updated %s's gear!", moose.Name),
+		"success",
+		Icons.Gear
+	)
 end
 
 local function findPlotOwnerFromInstance(inst: Instance?): number?
@@ -462,7 +508,12 @@ local function handleOpenPanelPrompt(prompt: ProximityPrompt, player: Player)
 	if panelName == "Ranch" then
 		local ownerUserId = findPlotOwnerFromInstance(prompt)
 		if ownerUserId and ownerUserId ~= 0 and ownerUserId ~= player.UserId then
-			dataServiceRef.Notify(player, "That board belongs to another ranger's ranch!", "info")
+			dataServiceRef.Notify(
+				player,
+				"That board belongs to another ranger's ranch!",
+				"info",
+				Icons.Locked
+			)
 			return
 		end
 	end
@@ -601,13 +652,15 @@ local function handleHurdleCleared(player: Player, payload: any)
 			Config.HURDLE_REWARD_COINS,
 			Config.HURDLE_REWARD_BOND
 		),
-		"success"
+		"success",
+		Icons.Jump .. Icons.Party
 	)
 	if leveledUp then
 		dataServiceRef.Notify(
 			player,
 			string.format("Bond Level %d reached with %s!", newLevel, moose.Name),
-			"success"
+			"success",
+			Icons.Bond
 		)
 	end
 
@@ -730,7 +783,8 @@ local function wireTrailCoin(coin: Instance)
 		dataServiceRef.Notify(
 			player,
 			string.format("Found a golden pinecone! +%d Pinecones!", Config.TRAIL_COIN_REWARD),
-			"success"
+			"success",
+			Icons.Coin
 		)
 	end
 

@@ -4,6 +4,7 @@ local MarketplaceService = game:GetService("MarketplaceService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Icons = require(Shared:WaitForChild("Icons"))
 local MonetizationConfig = require(Shared:WaitForChild("MonetizationConfig"))
 local MonetizationLogic = require(Shared:WaitForChild("MonetizationLogic"))
 local Types = require(Shared:WaitForChild("Types"))
@@ -14,6 +15,8 @@ type DeveloperProductInfo = Types.DeveloperProductInfo
 type PlayerData = Types.PlayerData
 type UIDeps = Theme.UIDeps
 
+-- This is the one panel that keeps its words: items here cost real money, so a grown-up should
+-- be able to read exactly what is being bought.
 local RobuxShopUI = {}
 
 local initialized = false
@@ -33,7 +36,7 @@ local SECTIONS = {
 
 local function formatPriceLabel(product: DeveloperProductInfo, isOwner: boolean): string
 	if isOwner then
-		return "Free (Owner)"
+		return Icons.Gift .. " Free"
 	end
 	local live = livePricesByAssetId[product.ProductId]
 	if live and live > 0 then
@@ -58,35 +61,15 @@ local function makeSectionHeader(parent: Instance, title: string, order: number)
 	lbl.Parent = parent
 end
 
-local function decorateProductSwatch(swatch: Frame, category: string)
-	if category == "Coins" then
-		-- Stylized geometric pinecone silhouette
-		local tiers = {
-			{ y = 9, w = 12, h = 7 },
-			{ y = 16, w = 18, h = 8 },
-			{ y = 24, w = 14, h = 7 },
-		}
-		for idx, tier in tiers do
-			local scale = Instance.new("Frame")
-			scale.Name = "PineScale_" .. tostring(idx)
-			scale.BackgroundColor3 = Theme.HoneyWoodDark
-			scale.BorderSizePixel = 0
-			scale.AnchorPoint = Vector2.new(0.5, 0)
-			scale.Position = UDim2.new(0.5, 0, 0, tier.y)
-			scale.Size = UDim2.fromOffset(tier.w, tier.h)
-			scale.Parent = swatch
-			Theme.AddCorner(scale, 4)
-		end
-	else
-		local glyph = Instance.new("TextLabel")
-		glyph.BackgroundTransparency = 1
-		glyph.Size = UDim2.fromScale(1, 1)
-		glyph.Font = Theme.FontHeading
-		glyph.Text = if category == "Stalls" then "+" else "★"
-		glyph.TextColor3 = Theme.Ink
-		glyph.TextSize = 20
-		glyph.Parent = swatch
-	end
+local function decorateProductSwatch(swatch: Frame, productId: string)
+	local picture = Instance.new("TextLabel")
+	picture.Name = "Picture"
+	picture.BackgroundTransparency = 1
+	picture.Size = UDim2.fromScale(1, 1)
+	picture.Font = Theme.FontHeading
+	picture.Text = Icons.Products[productId] or Icons.Gift
+	picture.TextScaled = true
+	picture.Parent = swatch
 end
 
 local rebuild: () -> ()
@@ -165,14 +148,14 @@ rebuild = function()
 		sub.TextTruncate = Enum.TextTruncate.AtEnd
 		sub.Parent = banner
 
-		local kingBtn = Theme.CreateButton(banner, "Adopt Caleb's King Moose", {
+		local kingBtn = Theme.CreateButton(banner, Icons.Moose .. Icons.Crown, {
 			Name = "AdoptCalebKingMooseButton",
 			BackgroundColor3 = Theme.BerryCoral,
 			AnchorPoint = Vector2.new(1, 0.5),
 			Position = UDim2.fromScale(1, 0.5),
-			Size = UDim2.fromOffset(192, 38),
+			Size = UDim2.fromOffset(150, 48),
 			CornerRadius = Theme.RadiusPill,
-			TextSize = 12,
+			TextSize = 30,
 		})
 		kingBtn.MouseButton1Click:Connect(function()
 			deps.OpenPanel("Adoption", { BreedId = "calebs_king_moose" })
@@ -216,7 +199,7 @@ rebuild = function()
 			Theme.AddCorner(swatch, Theme.RadiusMedium)
 			Theme.AddStroke(swatch, Theme.HoneyWood, 1.4, 0.4)
 
-			decorateProductSwatch(swatch, product.Category)
+			decorateProductSwatch(swatch, product.Id)
 
 			local textCol = Instance.new("Frame")
 			textCol.BackgroundTransparency = 1

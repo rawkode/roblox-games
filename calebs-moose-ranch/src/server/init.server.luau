@@ -4,6 +4,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local Icons = require(ReplicatedStorage.Shared.Icons)
 local MooseMeshLibrary = require(ReplicatedStorage.Shared.MooseMeshLibrary)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 
@@ -56,7 +57,8 @@ local function sendWelcomeIfNeeded(player: Player)
 		DataService.Notify(
 			player,
 			"Welcome to Caleb's Moose Ranch! Choose your starter moose to begin.",
-			"info"
+			"info",
+			Icons.Moose
 		)
 	end
 end
@@ -102,7 +104,8 @@ local function onPlayerAdded(player: Player)
 				DataService.Notify(
 					player,
 					"All 6 ranch plots are occupied! Set Place Max Players to 6 in Game Settings.",
-					"warning"
+					"warning",
+					Icons.Locked
 				)
 			else
 				player:Kick(

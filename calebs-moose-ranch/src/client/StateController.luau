@@ -9,7 +9,11 @@ type PlayerData = Types.PlayerData
 type MooseData = Types.MooseData
 type RemoteMap = Remotes.RemoteMap
 
-export type NotificationPayload = string | { Message: string, Kind: string? }
+export type NotificationPayload = string | {
+	Message: string,
+	Kind: string?,
+	Icon: string?,
+}
 export type StateSyncPayload = {
 	Data: PlayerData,
 	PlotIndex: number?,
@@ -159,6 +163,7 @@ function StateController.Init(remotes: RemoteMap)
 			fireNotification({
 				Message = payload.Message,
 				Kind = if typeof(payload.Kind) == "string" then payload.Kind else "info",
+				Icon = if typeof(payload.Icon) == "string" then payload.Icon else nil,
 			})
 		elseif payload ~= nil then
 			fireNotification(tostring(payload))

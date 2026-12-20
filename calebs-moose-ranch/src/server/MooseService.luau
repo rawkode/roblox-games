@@ -8,6 +8,7 @@ local TextService = game:GetService("TextService")
 local Workspace = game:GetService("Workspace")
 
 local EconomyLogic = require(ReplicatedStorage.Shared.EconomyLogic)
+local Icons = require(ReplicatedStorage.Shared.Icons)
 local MooseCatalog = require(ReplicatedStorage.Shared.MooseCatalog)
 local RateLimiter = require(ReplicatedStorage.Shared.RateLimiter)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
@@ -283,9 +284,9 @@ end
 
 local function formatStallPlateText(moose: MooseData): string
 	if moose.Location == "paddock" then
-		return moose.Name .. " (Paddock)"
+		return Icons.Paddock .. " " .. moose.Name
 	end
-	return moose.Name
+	return Icons.Moose .. " " .. moose.Name
 end
 
 local function populateAdoptionPreviews()
@@ -419,7 +420,8 @@ local function startLoops()
 					dataServiceRef.Notify(
 						lead.Player,
 						"Your lead rope slipped off—walk closer or whistle your moose!",
-						"warning"
+						"warning",
+						Icons.Release
 					)
 				end
 				continue
@@ -746,7 +748,8 @@ function MooseService.StopLeading(player: Player, silent: boolean?): boolean
 			dataServiceRef.Notify(
 				player,
 				"You released " .. mooseName .. " from the lead rope.",
-				"info"
+				"info",
+				Icons.Release
 			)
 		end
 	end
@@ -821,7 +824,8 @@ function MooseService.ReturnMooseToStall(player: Player, mooseId: string): boole
 				dataServiceRef.Notify(
 					player,
 					moose.Name .. " is currently being ridden.",
-					"warning"
+					"warning",
+					Icons.Ride
 				)
 			end
 			return false
@@ -866,7 +870,8 @@ function MooseService.ReturnMooseToStall(player: Player, mooseId: string): boole
 		dataServiceRef.Notify(
 			player,
 			string.format("%s is safely back in Stall %d!", moose.Name, moose.StallIndex),
-			"success"
+			"success",
+			Icons.Stall
 		)
 	end
 	return true
@@ -920,7 +925,12 @@ local function handleClaimStarter(player: Player, arg1: any, arg2: any)
 		return
 	end
 	if data.HasClaimedStarter then
-		dataServiceRef.Notify(player, "You've already claimed your starter moose!", "warning")
+		dataServiceRef.Notify(
+			player,
+			"You've already claimed your starter moose!",
+			"warning",
+			Icons.Yes
+		)
 		return
 	end
 
@@ -947,7 +957,12 @@ local function handleClaimStarter(player: Player, arg1: any, arg2: any)
 
 	local hasFree, initialStallIndex = EconomyLogic.HasFreeStall(data)
 	if not hasFree or not initialStallIndex then
-		dataServiceRef.Notify(player, "No empty stall is available right now.", "error")
+		dataServiceRef.Notify(
+			player,
+			"No empty stall is available right now.",
+			"error",
+			Icons.Stall .. Icons.No
+		)
 		return
 	end
 
@@ -960,12 +975,22 @@ local function handleClaimStarter(player: Player, arg1: any, arg2: any)
 			return
 		end
 		if currentData.HasClaimedStarter then
-			dataServiceRef.Notify(player, "You've already claimed your starter moose!", "warning")
+			dataServiceRef.Notify(
+				player,
+				"You've already claimed your starter moose!",
+				"warning",
+				Icons.Yes
+			)
 			return
 		end
 		local stillFree, stallIndex = EconomyLogic.HasFreeStall(currentData)
 		if not stillFree or not stallIndex then
-			dataServiceRef.Notify(player, "No empty stall is available right now.", "error")
+			dataServiceRef.Notify(
+				player,
+				"No empty stall is available right now.",
+				"error",
+				Icons.Stall .. Icons.No
+			)
 			return
 		end
 
@@ -991,7 +1016,8 @@ local function handleClaimStarter(player: Player, arg1: any, arg2: any)
 		dataServiceRef.Notify(
 			player,
 			string.format("Welcome to Caleb's Moose Ranch! Meet %s!", mooseRecord.Name),
-			"success"
+			"success",
+			Icons.Moose .. Icons.Party
 		)
 	end)
 	claimingStarter[userId] = nil
@@ -1007,7 +1033,12 @@ end
 
 local function handleRenameMoose(player: Player, payload: any)
 	if not limiter:Check(player.UserId, "RenameMoose", 3, 15) then
-		dataServiceRef.Notify(player, "Please wait a moment before renaming again.", "info")
+		dataServiceRef.Notify(
+			player,
+			"Please wait a moment before renaming again.",
+			"info",
+			Icons.Wait
+		)
 		return
 	end
 	if type(payload) ~= "table" then
@@ -1049,7 +1080,12 @@ local function handleRenameMoose(player: Player, payload: any)
 	end
 
 	dataServiceRef.SyncClient(player)
-	dataServiceRef.Notify(player, string.format("Renamed your moose to %s!", newName), "success")
+	dataServiceRef.Notify(
+		player,
+		string.format("Renamed your moose to %s!", newName),
+		"success",
+		Icons.Name
+	)
 end
 
 local function handleSetMooseLocation(player: Player, payload: any)
@@ -1081,7 +1117,8 @@ local function handleSetMooseLocation(player: Player, payload: any)
 			dataServiceRef.Notify(
 				player,
 				"Dismount " .. moose.Name .. " before moving them.",
-				"warning"
+				"warning",
+				Icons.GetOff
 			)
 			return
 		end
@@ -1137,7 +1174,8 @@ local function handleSetMooseLocation(player: Player, payload: any)
 	dataServiceRef.Notify(
 		player,
 		string.format("%s is now relaxing in %s.", moose.Name, whereText),
-		"info"
+		"info",
+		if targetLocation == "paddock" then Icons.Paddock else Icons.Stall
 	)
 end
 
@@ -1159,26 +1197,26 @@ local function handleToggleLeadMoose(player: Player, payload: any)
 	end
 
 	if ridingServiceRef and ridingServiceRef.GetMountedMooseId(player) ~= nil then
-		dataServiceRef.Notify(player, "Dismount first to lead a moose!", "warning")
+		dataServiceRef.Notify(player, "Dismount first to lead a moose!", "warning", Icons.GetOff)
 		return
 	end
 
 	local moose = MooseService.GetMooseData(player, requestedId)
 	if not moose then
-		dataServiceRef.Notify(player, "You can only lead your own moose!", "warning")
+		dataServiceRef.Notify(player, "You can only lead your own moose!", "warning", Icons.No)
 		return
 	end
 
 	local model = MooseService.GetMooseModel(requestedId)
 	local mooseRoot = if model then model.PrimaryPart else nil
 	if not model or not mooseRoot then
-		dataServiceRef.Notify(player, "That moose isn't spawned right now.", "error")
+		dataServiceRef.Notify(player, "That moose isn't spawned right now.", "error", Icons.Whistle)
 		return
 	end
 
 	local riderUserId = model:GetAttribute("RiderUserId")
 	if riderUserId and riderUserId ~= 0 then
-		dataServiceRef.Notify(player, moose.Name .. " already has a rider.", "warning")
+		dataServiceRef.Notify(player, moose.Name .. " already has a rider.", "warning", Icons.Ride)
 		return
 	end
 
@@ -1191,7 +1229,8 @@ local function handleToggleLeadMoose(player: Player, payload: any)
 		dataServiceRef.Notify(
 			player,
 			"Walk a little closer to lead " .. moose.Name .. "!",
-			"warning"
+			"warning",
+			Icons.ComeCloser
 		)
 		return
 	end
@@ -1249,7 +1288,8 @@ local function handleToggleLeadMoose(player: Player, payload: any)
 	dataServiceRef.Notify(
 		player,
 		string.format("Now leading %s! Walk around and they'll follow.", moose.Name),
-		"success"
+		"success",
+		Icons.Lead
 	)
 end
 

@@ -8,6 +8,7 @@ local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local Icons = require(ReplicatedStorage.Shared.Icons)
 local MooseCatalog = require(ReplicatedStorage.Shared.MooseCatalog)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local SoundConfig = require(script.Parent.SoundConfig)
@@ -30,17 +31,17 @@ local CareFXController = {}
 
 local initialized = false
 
-local ACTION_TITLES: { [string]: string } = {
-	Brush = "Sparkling Clean!",
-	Hooves = "Fresh Hooves!",
-	Water = "So Refreshing!",
-	Pet = "Happy Moose!",
-	Feed = "Yummy!",
-	Hurdle = "Jump Cleared!",
-	Adopt = "Welcome Home!",
-	Whistle = "Here I Come!",
-	Muck = "Ew! Phew! Fresh Stall!",
-	CircuitComplete = "Circuit Mastered!",
+local ACTION_ICONS: { [string]: string } = {
+	Brush = Icons.Brush .. Icons.Magic,
+	Hooves = Icons.Hooves .. Icons.Speed,
+	Water = Icons.Water,
+	Pet = Icons.Pet,
+	Feed = Icons.Feed,
+	Hurdle = Icons.Jump .. Icons.Party,
+	Adopt = Icons.Moose .. Icons.Party,
+	Whistle = Icons.Moose .. Icons.Speed,
+	Muck = Icons.Clean .. Icons.Magic,
+	CircuitComplete = Icons.Party,
 }
 
 local ACTION_COLORS: { [string]: Color3 } = {
@@ -122,7 +123,7 @@ end
 
 local function spawnFloatingPopup(
 	adornee: BasePart,
-	titleText: string,
+	iconText: string,
 	subText: string?,
 	accentColor: Color3,
 	startHeight: number
@@ -130,7 +131,7 @@ local function spawnFloatingPopup(
 	local billboard = Instance.new("BillboardGui")
 	billboard.Name = "CarePopup"
 	billboard.Adornee = adornee
-	billboard.Size = UDim2.fromOffset(220, if subText and subText ~= "" then 56 else 36)
+	billboard.Size = UDim2.fromOffset(220, if subText and subText ~= "" then 78 else 52)
 	billboard.StudsOffset = Vector3.new(0, startHeight, 0)
 	billboard.AlwaysOnTop = true
 	billboard.MaxDistance = 85
@@ -139,10 +140,10 @@ local function spawnFloatingPopup(
 	local title = Instance.new("TextLabel")
 	title.Name = "Title"
 	title.BackgroundTransparency = 1
-	title.Size = UDim2.new(1, 0, 0, 28)
+	title.Size = UDim2.new(1, 0, 0, 48)
 	title.Font = Enum.Font.FredokaOne
-	title.Text = titleText
-	title.TextSize = 20
+	title.Text = iconText
+	title.TextSize = 40
 	title.TextColor3 = accentColor
 	title.TextStrokeColor3 = Color3.fromRGB(62, 42, 30)
 	title.TextStrokeTransparency = 0.25
@@ -153,11 +154,11 @@ local function spawnFloatingPopup(
 		local sub = Instance.new("TextLabel")
 		sub.Name = "SubText"
 		sub.BackgroundTransparency = 1
-		sub.Position = UDim2.fromOffset(0, 26)
+		sub.Position = UDim2.fromOffset(0, 48)
 		sub.Size = UDim2.new(1, 0, 0, 22)
 		sub.Font = Enum.Font.GothamBold
 		sub.Text = subText
-		sub.TextSize = 14
+		sub.TextSize = 20
 		sub.TextColor3 = Color3.fromRGB(255, 248, 238)
 		sub.TextStrokeColor3 = Color3.fromRGB(62, 42, 30)
 		sub.TextStrokeTransparency = 0.3
@@ -262,14 +263,14 @@ local function handleCareFX(payload: any)
 
 			local rewardParts: { string } = {}
 			if typeof(fx.CoinsEarned) == "number" and fx.CoinsEarned > 0 then
-				table.insert(rewardParts, "+" .. tostring(fx.CoinsEarned) .. " Pinecones")
+				table.insert(rewardParts, "+" .. tostring(fx.CoinsEarned) .. Icons.Coin)
 			end
 			if typeof(fx.BondGained) == "number" and fx.BondGained > 0 then
-				table.insert(rewardParts, "+" .. tostring(fx.BondGained) .. " Bond")
+				table.insert(rewardParts, "+" .. tostring(fx.BondGained) .. Icons.Bond)
 			end
 			spawnFloatingPopup(
 				muckAnchor,
-				ACTION_TITLES.Muck,
+				ACTION_ICONS.Muck,
 				table.concat(rewardParts, "  "),
 				ACTION_COLORS.Muck,
 				2.6
@@ -281,7 +282,7 @@ local function handleCareFX(payload: any)
 			local char = localPlayer.Character
 			local head = if char then char:FindFirstChild("Head") else nil
 			if head and head:IsA("BasePart") then
-				spawnFloatingPopup(head, "Ew! Yuck!", nil, Color3.fromRGB(186, 232, 92), 2.0)
+				spawnFloatingPopup(head, Icons.Muck, nil, Color3.fromRGB(186, 232, 92), 2.0)
 			end
 		end
 
@@ -294,8 +295,8 @@ local function handleCareFX(payload: any)
 				local startH = math.max(5.8, mAdornee.Size.Y * 0.72 + 3.2)
 				spawnFloatingPopup(
 					mAdornee,
-					"Bond Level " .. tostring(fx.NewBondLevel or "?") .. "!",
-					"Best Buds Forever!",
+					Icons.Bond .. " " .. tostring(fx.NewBondLevel or ""),
+					Icons.Party,
 					Color3.fromRGB(255, 224, 96),
 					startH + 1.9
 				)
@@ -420,33 +421,33 @@ local function handleCareFX(payload: any)
 	end
 
 	-- Animated floating BillboardGui popup above moose.
-	local titleText = ACTION_TITLES[action] or "Yay!"
+	local iconText = ACTION_ICONS[action] or Icons.Party
 	if action == "Feed" and fx.TreatId then
 		local treat = MooseCatalog.TreatsById[fx.TreatId]
 		if treat then
-			titleText = "Yummy " .. treat.Name .. "!"
+			iconText = Icons.Treats[treat.Id] or Icons.Feed
 		end
 	end
 
 	local rewardParts: { string } = {}
 	if typeof(fx.CoinsEarned) == "number" and fx.CoinsEarned > 0 then
-		table.insert(rewardParts, "+" .. tostring(fx.CoinsEarned) .. " Pinecones")
+		table.insert(rewardParts, "+" .. tostring(fx.CoinsEarned) .. Icons.Coin)
 	end
 	if typeof(fx.BondGained) == "number" and fx.BondGained > 0 then
-		table.insert(rewardParts, "+" .. tostring(fx.BondGained) .. " Bond")
+		table.insert(rewardParts, "+" .. tostring(fx.BondGained) .. Icons.Bond)
 	end
 	local subText = table.concat(rewardParts, "  ")
 	local accentColor = ACTION_COLORS[action] or Color3.fromRGB(255, 236, 178)
 	local startHeight = math.max(5.8, adornee.Size.Y * 0.72 + 3.2)
 
-	spawnFloatingPopup(adornee, titleText, subText, accentColor, startHeight)
+	spawnFloatingPopup(adornee, iconText, subText, accentColor, startHeight)
 
 	if fx.LeveledUp then
-		local levelLabel = "Bond Level " .. tostring(fx.NewBondLevel or "?") .. "!"
+		local levelLabel = Icons.Bond .. " " .. tostring(fx.NewBondLevel or "")
 		spawnFloatingPopup(
 			adornee,
 			levelLabel,
-			"Best Buds Forever!",
+			Icons.Party,
 			Color3.fromRGB(255, 224, 96),
 			startHeight + 1.9
 		)
@@ -513,8 +514,8 @@ local function handleTrailCoinCollected(payload: any)
 		)
 		spawnFloatingPopup(
 			coinPart,
-			string.format("+%d Pinecones!", Config.TRAIL_COIN_REWARD),
-			"Trail Bonus",
+			string.format("+%d%s", Config.TRAIL_COIN_REWARD, Icons.Coin),
+			nil,
 			Color3.fromRGB(255, 224, 96),
 			2.4
 		)

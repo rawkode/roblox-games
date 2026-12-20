@@ -4,6 +4,7 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
+local Icons = require(game:GetService("ReplicatedStorage").Shared.Icons)
 local SoundConfig = require(script.Parent.SoundConfig)
 
 local DEFAULT_PAD_COLOR = Color3.fromRGB(247, 240, 226)
@@ -259,7 +260,7 @@ local function runTeachingDemo(roundId: number, sequence: { string })
 				DEMO_GOLD,
 				DEMO_GOLD,
 				0.25,
-				string.format("#%d  •  %s", i, letter)
+				string.format("%d  %s", i, Icons.Markers[letter] or letter)
 			)
 			SoundConfig.Play("Hurdle", nil, 0.88 + (i - 1) * 0.08)
 
@@ -340,22 +341,22 @@ local function handleStateUpdate(payload: any)
 	elseif prevEvent == "repeat_begin" then
 		insideMarker = nil
 	elseif prevEvent == "correct" and touchedLetter then
-		flashMarker(touchedLetter, CORRECT_GREEN, string.format("✓ %s", touchedLetter), 0.85)
+		flashMarker(touchedLetter, CORRECT_GREEN, Icons.Yes, 0.85)
 		SoundConfig.Play("Hurdle", nil, 0.92 + (currentState.CompletedSteps - 1) * 0.08)
 	elseif prevEvent == "wrong" and touchedLetter then
-		flashMarker(touchedLetter, WRONG_CORAL, "Try Again!", 0.95)
+		flashMarker(touchedLetter, WRONG_CORAL, Icons.No, 0.95)
 		SoundConfig.Play("ButtonClick", nil, 0.55)
 	elseif prevEvent == "completed" then
 		demoToken += 1
 		destroyGuideOrb()
 		if touchedLetter then
-			flashMarker(touchedLetter, CORRECT_GREEN, "Finished!", 1.4)
+			flashMarker(touchedLetter, CORRECT_GREEN, Icons.Party, 1.4)
 		end
 	elseif prevEvent == "failed" then
 		demoToken += 1
 		destroyGuideOrb()
 		if touchedLetter then
-			flashMarker(touchedLetter, WRONG_CORAL, "Oops!", 1.2)
+			flashMarker(touchedLetter, WRONG_CORAL, Icons.Again, 1.2)
 		end
 	elseif prevEvent == "cancelled" then
 		demoToken += 1

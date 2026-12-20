@@ -4,11 +4,13 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local EconomyLogic = require(Shared:WaitForChild("EconomyLogic"))
+local Icons = require(Shared:WaitForChild("Icons"))
 local MonetizationConfig = require(Shared:WaitForChild("MonetizationConfig"))
 local MonetizationLogic = require(Shared:WaitForChild("MonetizationLogic"))
 local MooseCatalog = require(Shared:WaitForChild("MooseCatalog"))
 local Types = require(Shared:WaitForChild("Types"))
 
+local MoosePortrait = require(script.Parent.MoosePortrait)
 local Theme = require(script.Parent.Theme)
 
 type UIDeps = Theme.UIDeps
@@ -76,12 +78,12 @@ end
 local function makeSectionTitle(parent: Instance, text: string, order: number)
 	local lbl = Instance.new("TextLabel")
 	lbl.BackgroundTransparency = 1
-	lbl.Size = UDim2.new(1, 0, 0, 22)
+	lbl.Size = UDim2.new(1, 0, 0, 36)
 	lbl.LayoutOrder = order
 	lbl.Font = Theme.FontHeading
 	lbl.Text = text
 	lbl.TextColor3 = Theme.Ink
-	lbl.TextSize = 15
+	lbl.TextSize = 30
 	lbl.TextXAlignment = Enum.TextXAlignment.Left
 	lbl.Parent = parent
 end
@@ -153,17 +155,16 @@ local function buildTreatsTab(parent: ScrollingFrame, data: PlayerData)
 		bDesc.TextXAlignment = Enum.TextXAlignment.Left
 		bDesc.Parent = bundleCard
 
-		local bundleBtn =
-			Theme.CreateButton(bundleCard, if isOwner then "Free (Owner)" else "Instant (R$)", {
-				Name = "BuyTreatBundleButton",
-				BackgroundColor3 = if isOwner then Theme.BerryCoral else Theme.WarmGold,
-				TextColor3 = if isOwner then Theme.White else Theme.Ink,
-				AnchorPoint = Vector2.new(1, 0.5),
-				Position = UDim2.fromScale(1, 0.5),
-				Size = UDim2.fromOffset(136, 36),
-				CornerRadius = Theme.RadiusPill,
-				TextSize = 12,
-			})
+		local bundleBtn = Theme.CreateButton(bundleCard, if isOwner then Icons.Gift else "R$", {
+			Name = "BuyTreatBundleButton",
+			BackgroundColor3 = if isOwner then Theme.BerryCoral else Theme.WarmGold,
+			TextColor3 = if isOwner then Theme.White else Theme.Ink,
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.fromScale(1, 0.5),
+			Size = UDim2.fromOffset(136, 36),
+			CornerRadius = Theme.RadiusPill,
+			TextSize = 12,
+		})
 		bundleBtn.MouseButton1Click:Connect(function()
 			if deps.Remotes.RequestProductPurchase then
 				deps.Remotes.RequestProductPurchase:FireServer({
@@ -182,64 +183,38 @@ local function buildTreatsTab(parent: ScrollingFrame, data: PlayerData)
 			StrokeThickness = 1.6,
 			StrokeTransparency = 0.42,
 			CornerRadius = Theme.RadiusMedium,
-			Size = UDim2.new(1, 0, 0, 82),
+			Size = UDim2.new(1, 0, 0, 92),
 			LayoutOrder = idx,
 		})
 		Theme.AddPadding(card, 10, 10, 12, 12)
 
-		local swatch = Instance.new("Frame")
-		swatch.BackgroundColor3 = Theme.RgbToColor3(treat.Color)
-		swatch.BorderSizePixel = 0
-		swatch.AnchorPoint = Vector2.new(0, 0.5)
-		swatch.Position = UDim2.fromScale(0, 0.5)
-		swatch.Size = UDim2.fromOffset(48, 48)
-		swatch.Parent = card
-		Theme.AddCorner(swatch, Theme.RadiusMedium)
-		Theme.AddStroke(swatch, Theme.HoneyWood, 1.8, 0.35)
+		local picture = Instance.new("TextLabel")
+		picture.Name = "Picture"
+		picture.BackgroundColor3 = Theme.RgbToColor3(treat.Color):Lerp(Theme.White, 0.55)
+		picture.BorderSizePixel = 0
+		picture.AnchorPoint = Vector2.new(0, 0.5)
+		picture.Position = UDim2.fromScale(0, 0.5)
+		picture.Size = UDim2.fromOffset(68, 68)
+		picture.Font = Theme.FontHeading
+		picture.Text = Icons.Treats[treat.Id] or Icons.Feed
+		picture.TextSize = 44
+		picture.Parent = card
+		Theme.AddCorner(picture, Theme.RadiusMedium)
+		Theme.AddStroke(picture, Theme.HoneyWood, 1.8, 0.35)
 
 		local infoCol = Instance.new("Frame")
 		infoCol.BackgroundTransparency = 1
-		infoCol.Position = UDim2.fromOffset(60, 0)
-		infoCol.Size = UDim2.new(1, -260, 1, 0)
+		infoCol.Position = UDim2.fromOffset(80, 0)
+		infoCol.Size = UDim2.new(1, -300, 1, 0)
 		infoCol.Parent = card
-
-		local tName = Instance.new("TextLabel")
-		tName.BackgroundTransparency = 1
-		tName.Size = UDim2.new(1, 0, 0, 22)
-		tName.Font = Theme.FontHeading
-		tName.Text = treat.Name
-		tName.TextColor3 = Theme.Ink
-		tName.TextSize = 16
-		tName.TextXAlignment = Enum.TextXAlignment.Left
-		tName.TextTruncate = Enum.TextTruncate.AtEnd
-		tName.Parent = infoCol
-
-		local effects = Instance.new("TextLabel")
-		effects.BackgroundTransparency = 1
-		effects.Position = UDim2.fromOffset(0, 22)
-		effects.Size = UDim2.new(1, 0, 0, 18)
-		effects.Font = Theme.FontBold
-		effects.Text = string.format(
-			"+%d Hunger  •  +%d Happy  •  +%d Bond",
-			treat.HungerGain,
-			treat.HappinessGain,
-			treat.BondGain
-		)
-		effects.TextColor3 = Theme.MutedInk
-		effects.TextSize = 11
-		effects.TextXAlignment = Enum.TextXAlignment.Left
-		effects.Parent = infoCol
 
 		local ownedLbl = Instance.new("TextLabel")
 		ownedLbl.BackgroundTransparency = 1
-		ownedLbl.Position = UDim2.fromOffset(0, 41)
-		ownedLbl.Size = UDim2.new(1, 0, 0, 18)
-		ownedLbl.Font = Theme.FontBold
-		ownedLbl.Text = if treat.Infinite
-			then "Always Free  •  ∞ Owned"
-			else string.format("Owned: %d", ownedCount)
+		ownedLbl.Size = UDim2.fromScale(1, 1)
+		ownedLbl.Font = Theme.FontHeading
+		ownedLbl.Text = if treat.Infinite then "∞" else "× " .. tostring(ownedCount)
 		ownedLbl.TextColor3 = Theme.ForestPine
-		ownedLbl.TextSize = 12
+		ownedLbl.TextSize = 28
 		ownedLbl.TextXAlignment = Enum.TextXAlignment.Left
 		ownedLbl.Parent = infoCol
 
@@ -248,7 +223,7 @@ local function buildTreatsTab(parent: ScrollingFrame, data: PlayerData)
 		buyRow.BackgroundTransparency = 1
 		buyRow.AnchorPoint = Vector2.new(1, 0.5)
 		buyRow.Position = UDim2.fromScale(1, 0.5)
-		buyRow.Size = UDim2.fromOffset(195, 40)
+		buyRow.Size = UDim2.fromOffset(216, 56)
 		buyRow.Parent = card
 
 		local bLayout = Instance.new("UIListLayout")
@@ -259,17 +234,17 @@ local function buildTreatsTab(parent: ScrollingFrame, data: PlayerData)
 		bLayout.Parent = buyRow
 
 		if treat.Infinite then
-			Theme.CreateBadge(buyRow, "Free at Twig Bin", Theme.WarmGold, Theme.Ink)
+			Theme.CreateBadge(buyRow, Icons.Gift, Theme.WarmGold, Theme.Ink)
 		else
 			local buy1Cost = treat.Price
 			local buy5Cost = treat.Price * 5
 
-			local btn1 = Theme.CreateButton(buyRow, string.format("x1 (%d)", buy1Cost), {
+			local btn1 = Theme.CreateButton(buyRow, "1 = " .. Icons.Price(buy1Cost), {
 				Name = "Buy1_" .. treat.Id,
 				BackgroundColor3 = Theme.ForestPine,
-				Size = UDim2.fromOffset(92, 36),
+				Size = UDim2.fromOffset(104, 50),
 				CornerRadius = Theme.RadiusPill,
-				TextSize = 12,
+				TextSize = 18,
 			})
 			Theme.SetButtonStyle(btn1, Theme.ForestPine, Theme.White, data.Coins >= buy1Cost)
 			btn1.MouseButton1Click:Connect(function()
@@ -279,13 +254,13 @@ local function buildTreatsTab(parent: ScrollingFrame, data: PlayerData)
 				deps.Remotes.BuyTreat:FireServer({ TreatId = treat.Id, Quantity = 1 })
 			end)
 
-			local btn5 = Theme.CreateButton(buyRow, string.format("x5 (%d)", buy5Cost), {
+			local btn5 = Theme.CreateButton(buyRow, "5 = " .. Icons.Price(buy5Cost), {
 				Name = "Buy5_" .. treat.Id,
 				BackgroundColor3 = Theme.WarmGold,
 				TextColor3 = Theme.Ink,
-				Size = UDim2.fromOffset(92, 36),
+				Size = UDim2.fromOffset(104, 50),
 				CornerRadius = Theme.RadiusPill,
-				TextSize = 12,
+				TextSize = 18,
 			})
 			Theme.SetButtonStyle(btn5, Theme.WarmGold, Theme.Ink, data.Coins >= buy5Cost)
 			btn5.MouseButton1Click:Connect(function()
@@ -302,7 +277,7 @@ local function buildColorSection(
 	parent: ScrollingFrame,
 	data: PlayerData,
 	moose: MooseData,
-	title: string,
+	part: MoosePortrait.TackPart,
 	slot: string,
 	equippedId: string,
 	orderBase: number
@@ -312,7 +287,19 @@ local function buildColorSection(
 		return
 	end
 
-	makeSectionTitle(parent, title, orderBase)
+	local guideRow = Instance.new("Frame")
+	guideRow.Name = slot .. "Guide"
+	guideRow.BackgroundTransparency = 1
+	guideRow.Size = UDim2.new(1, 0, 0, 84)
+	guideRow.LayoutOrder = orderBase
+	guideRow.Parent = parent
+	local equippedColor = MooseCatalog.TackColorsById[equippedId]
+	MoosePortrait.CreateTackGuide(
+		guideRow,
+		part,
+		Theme.RgbToColor3(if equippedColor then equippedColor.Color else nil),
+		84
+	)
 
 	local gridFrame = Instance.new("Frame")
 	gridFrame.Name = slot .. "Grid"
@@ -323,7 +310,7 @@ local function buildColorSection(
 	gridFrame.Parent = parent
 
 	local grid = Instance.new("UIGridLayout")
-	grid.CellSize = UDim2.fromOffset(94, 62)
+	grid.CellSize = UDim2.fromOffset(72, 74)
 	grid.CellPadding = UDim2.fromOffset(6, 6)
 	grid.SortOrder = Enum.SortOrder.LayoutOrder
 	grid.Parent = gridFrame
@@ -357,40 +344,29 @@ local function buildColorSection(
 		swatch.BorderSizePixel = 0
 		swatch.AnchorPoint = Vector2.new(0.5, 0)
 		swatch.Position = UDim2.new(0.5, 0, 0, 6)
-		swatch.Size = UDim2.fromOffset(22, 22)
+		swatch.Size = UDim2.fromOffset(40, 40)
 		swatch.Parent = tile
 		Theme.AddCorner(swatch, Theme.RadiusPill)
 		Theme.AddStroke(swatch, Theme.Ink, 1, 0.7)
 
-		local nameLbl = Instance.new("TextLabel")
-		nameLbl.BackgroundTransparency = 1
-		nameLbl.Position = UDim2.fromOffset(2, 30)
-		nameLbl.Size = UDim2.new(1, -4, 0, 14)
-		nameLbl.Font = Theme.FontBold
-		nameLbl.Text = colorInfo.Name
-		nameLbl.TextColor3 = Theme.Ink
-		nameLbl.TextSize = 9
-		nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
-		nameLbl.Parent = tile
-
 		local stateLbl = Instance.new("TextLabel")
 		stateLbl.BackgroundTransparency = 1
-		stateLbl.Position = UDim2.fromOffset(2, 44)
-		stateLbl.Size = UDim2.new(1, -4, 0, 14)
+		stateLbl.Position = UDim2.fromOffset(2, 50)
+		stateLbl.Size = UDim2.new(1, -4, 0, 20)
 		stateLbl.Font = Theme.FontHeading
 		if isEquipped then
-			stateLbl.Text = "Equipped"
+			stateLbl.Text = Icons.Yes
 			stateLbl.TextColor3 = Theme.HoneyWoodDark
 		elseif unlocked then
-			stateLbl.Text = "Owned"
+			stateLbl.Text = ""
 			stateLbl.TextColor3 = Theme.ForestPine
 		else
-			stateLbl.Text = Theme.FormatCoins(colorInfo.Price)
+			stateLbl.Text = Icons.Price(colorInfo.Price)
 			stateLbl.TextColor3 = if data.Coins >= colorInfo.Price
 				then Theme.HoneyWood
 				else Theme.Danger
 		end
-		stateLbl.TextSize = 10
+		stateLbl.TextSize = 15
 		stateLbl.Parent = tile
 
 		tile.MouseButton1Click:Connect(function()
@@ -430,9 +406,9 @@ local function buildGearTab(parent: ScrollingFrame, data: PlayerData)
 		lbl.BackgroundTransparency = 1
 		lbl.Size = UDim2.fromScale(1, 1)
 		lbl.Font = Theme.FontHeading
-		lbl.Text = "Claim or adopt a moose first to customize its gear!"
+		lbl.Text = Icons.Moose .. Icons.Oops
 		lbl.TextColor3 = Theme.MutedInk
-		lbl.TextSize = 15
+		lbl.TextSize = 40
 		lbl.Parent = empty
 		return
 	end
@@ -475,17 +451,16 @@ local function buildGearTab(parent: ScrollingFrame, data: PlayerData)
 		bDesc.TextXAlignment = Enum.TextXAlignment.Left
 		bDesc.Parent = banner
 
-		local unlockBtn =
-			Theme.CreateButton(banner, if isOwner then "Free (Owner)" else "Unlock All (R$)", {
-				Name = "BuyAllGearButton",
-				BackgroundColor3 = if isOwner then Theme.BerryCoral else Theme.AuroraViolet,
-				TextColor3 = Theme.White,
-				AnchorPoint = Vector2.new(1, 0.5),
-				Position = UDim2.fromScale(1, 0.5),
-				Size = UDim2.fromOffset(136, 36),
-				CornerRadius = Theme.RadiusPill,
-				TextSize = 12,
-			})
+		local unlockBtn = Theme.CreateButton(banner, if isOwner then Icons.Gift else "R$", {
+			Name = "BuyAllGearButton",
+			BackgroundColor3 = if isOwner then Theme.BerryCoral else Theme.AuroraViolet,
+			TextColor3 = Theme.White,
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.fromScale(1, 0.5),
+			Size = UDim2.fromOffset(136, 36),
+			CornerRadius = Theme.RadiusPill,
+			TextSize = 12,
+		})
 		unlockBtn.MouseButton1Click:Connect(function()
 			if deps.Remotes.RequestProductPurchase then
 				deps.Remotes.RequestProductPurchase:FireServer({
@@ -496,12 +471,11 @@ local function buildGearTab(parent: ScrollingFrame, data: PlayerData)
 	end
 
 	-- Moose selector pills
-	makeSectionTitle(parent, "Select Moose", 1)
 	local selectorScroll = Instance.new("ScrollingFrame")
 	selectorScroll.Name = "MooseSelectorRow"
 	selectorScroll.BackgroundTransparency = 1
 	selectorScroll.BorderSizePixel = 0
-	selectorScroll.Size = UDim2.new(1, 0, 0, 40)
+	selectorScroll.Size = UDim2.new(1, 0, 0, 88)
 	selectorScroll.CanvasSize = UDim2.fromScale(0, 0)
 	selectorScroll.AutomaticCanvasSize = Enum.AutomaticSize.X
 	selectorScroll.ScrollingDirection = Enum.ScrollingDirection.X
@@ -517,17 +491,19 @@ local function buildGearTab(parent: ScrollingFrame, data: PlayerData)
 
 	for idx, m in data.Moose do
 		local isSel = m.Id == moose.Id
-		local pill = Theme.CreateButton(selectorScroll, m.Name, {
+		local pill = Theme.CreateButton(selectorScroll, "", {
 			Name = "SelectMoose_" .. m.Id,
 			BackgroundColor3 = if isSel then Theme.WarmGold else Theme.CreamDark,
-			TextColor3 = Theme.Ink,
-			Size = UDim2.fromOffset(0, 32),
-			CornerRadius = Theme.RadiusPill,
-			TextSize = 13,
+			Size = UDim2.fromOffset(80, 80),
+			CornerRadius = Theme.RadiusMedium,
 			LayoutOrder = idx,
 		})
-		pill.AutomaticSize = Enum.AutomaticSize.X
-		Theme.AddPadding(pill, 0, 0, 14, 14)
+		local picture = Instance.new("Frame")
+		picture.BackgroundTransparency = 1
+		picture.Position = UDim2.fromOffset(6, 6)
+		picture.Size = UDim2.fromOffset(68, 68)
+		picture.Parent = pill
+		MoosePortrait.Create(picture, m, 68)
 		pill.MouseButton1Click:Connect(function()
 			selectedMooseId = m.Id
 			pendingEquip = nil
@@ -535,101 +511,21 @@ local function buildGearTab(parent: ScrollingFrame, data: PlayerData)
 		end)
 	end
 
-	-- Equipped summary banner
-	local breed = MooseCatalog.BreedsById[moose.BreedId]
-	local coat = MooseCatalog.CoatsById[moose.CoatId]
-	local antler = MooseCatalog.AntlerFinishesById[moose.AntlerId]
-	local acc = MooseCatalog.AccessoriesById[moose.Tack.AccessoryId]
-
-	local banner = Theme.CreateCard(parent, {
-		Name = "MooseGearBanner",
-		BackgroundColor3 = Theme.CreamLight,
-		StrokeColor = Theme.ForestPine,
-		StrokeThickness = 1.6,
-		StrokeTransparency = 0.35,
-		CornerRadius = Theme.RadiusMedium,
-		Size = UDim2.new(1, 0, 0, 60),
-		LayoutOrder = 3,
-	})
-	Theme.AddPadding(banner, 8, 8, 12, 12)
-
-	local bSwatch = Instance.new("Frame")
-	bSwatch.BackgroundTransparency = 1
-	bSwatch.Size = UDim2.fromOffset(42, 42)
-	bSwatch.Parent = banner
-	Theme.CreateSwatchPreview(
-		bSwatch,
-		if coat then coat.Color else { 112, 74, 48 },
-		if antler then antler.Color else { 154, 124, 92 },
-		nil,
-		42,
-		if breed then breed.Category == "Magical" else false
-	)
-
-	local bText = Instance.new("TextLabel")
-	bText.BackgroundTransparency = 1
-	bText.Position = UDim2.fromOffset(52, 2)
-	bText.Size = UDim2.new(1, -54, 0, 20)
-	bText.Font = Theme.FontHeading
-	bText.Text =
-		string.format("%s  •  %s", moose.Name, if breed then breed.Name else moose.BreedId)
-	bText.TextColor3 = Theme.Ink
-	bText.TextSize = 15
-	bText.TextXAlignment = Enum.TextXAlignment.Left
-	bText.Parent = banner
-
-	local bSub = Instance.new("TextLabel")
-	bSub.BackgroundTransparency = 1
-	bSub.Position = UDim2.fromOffset(52, 22)
-	bSub.Size = UDim2.new(1, -54, 0, 18)
-	bSub.Font = Theme.FontBold
-	local saddleInfo = MooseCatalog.TackColorsById[moose.Tack.SaddleColorId]
-	local blanketInfo = MooseCatalog.TackColorsById[moose.Tack.BlanketColorId]
-	local bridleInfo = MooseCatalog.TackColorsById[moose.Tack.BridleColorId]
-	bSub.Text = string.format(
-		"Saddle: %s  •  Blanket: %s  •  Halter: %s  •  %s",
-		if saddleInfo then saddleInfo.Name else moose.Tack.SaddleColorId,
-		if blanketInfo then blanketInfo.Name else moose.Tack.BlanketColorId,
-		if bridleInfo then bridleInfo.Name else moose.Tack.BridleColorId,
-		if acc then acc.Name else "None"
-	)
-	bSub.TextColor3 = Theme.MutedInk
-	bSub.TextSize = 11
-	bSub.TextXAlignment = Enum.TextXAlignment.Left
-	bSub.TextTruncate = Enum.TextTruncate.AtEnd
-	bSub.Parent = banner
-
 	-- 3 color swatch sections
+	buildColorSection(parent, data, moose, "Saddle", "SaddleColorId", moose.Tack.SaddleColorId, 10)
 	buildColorSection(
 		parent,
 		data,
 		moose,
-		"Saddle Color",
-		"SaddleColorId",
-		moose.Tack.SaddleColorId,
-		10
-	)
-	buildColorSection(
-		parent,
-		data,
-		moose,
-		"Blanket Color",
+		"Blanket",
 		"BlanketColorId",
 		moose.Tack.BlanketColorId,
 		20
 	)
-	buildColorSection(
-		parent,
-		data,
-		moose,
-		"Halter Color",
-		"BridleColorId",
-		moose.Tack.BridleColorId,
-		30
-	)
+	buildColorSection(parent, data, moose, "Halter", "BridleColorId", moose.Tack.BridleColorId, 30)
 
 	-- Accessories section
-	makeSectionTitle(parent, "Moose Accessories", 40)
+	makeSectionTitle(parent, Icons.Gear, 40)
 	local accGridFrame = Instance.new("Frame")
 	accGridFrame.Name = "AccessoriesGrid"
 	accGridFrame.BackgroundTransparency = 1
@@ -658,53 +554,29 @@ local function buildGearTab(parent: ScrollingFrame, data: PlayerData)
 			StrokeThickness = if isEquipped then 2.6 else 1.5,
 			StrokeTransparency = if isEquipped then 0 else 0.45,
 			CornerRadius = Theme.RadiusMedium,
-			Size = UDim2.new(1, 0, 0, 60),
+			Size = UDim2.new(1, 0, 0, 72),
 			LayoutOrder = idx,
 		})
 		Theme.AddPadding(row, 8, 8, 12, 12)
 
-		local dot = Instance.new("Frame")
-		dot.BackgroundColor3 = Theme.RgbToColor3(accessory.Color)
-		dot.BorderSizePixel = 0
-		dot.AnchorPoint = Vector2.new(0, 0.5)
-		dot.Position = UDim2.fromScale(0, 0.5)
-		dot.Size = UDim2.fromOffset(34, 34)
-		dot.Parent = row
-		Theme.AddCorner(dot, Theme.RadiusPill)
-		Theme.AddStroke(dot, Theme.HoneyWood, 1.4, 0.45)
-
-		local txt = Instance.new("Frame")
-		txt.BackgroundTransparency = 1
-		txt.Position = UDim2.fromOffset(44, 0)
-		txt.Size = UDim2.new(1, -162, 1, 0)
-		txt.Parent = row
-
-		local aName = Instance.new("TextLabel")
-		aName.BackgroundTransparency = 1
-		aName.Size = UDim2.new(1, 0, 0, 19)
-		aName.Font = Theme.FontHeading
-		aName.Text = accessory.Name
-		aName.TextColor3 = Theme.Ink
-		aName.TextSize = 14
-		aName.TextXAlignment = Enum.TextXAlignment.Left
-		aName.Parent = txt
-
-		local aDesc = Instance.new("TextLabel")
-		aDesc.BackgroundTransparency = 1
-		aDesc.Position = UDim2.fromOffset(0, 19)
-		aDesc.Size = UDim2.new(1, 0, 0, 24)
-		aDesc.Font = Theme.FontBody
-		aDesc.Text = accessory.Description
-		aDesc.TextColor3 = Theme.MutedInk
-		aDesc.TextSize = 10
-		aDesc.TextWrapped = true
-		aDesc.TextXAlignment = Enum.TextXAlignment.Left
-		aDesc.Parent = txt
+		local picture = Instance.new("TextLabel")
+		picture.Name = "Picture"
+		picture.BackgroundColor3 = Theme.RgbToColor3(accessory.Color):Lerp(Theme.White, 0.55)
+		picture.BorderSizePixel = 0
+		picture.AnchorPoint = Vector2.new(0, 0.5)
+		picture.Position = UDim2.fromScale(0, 0.5)
+		picture.Size = UDim2.fromOffset(56, 56)
+		picture.Font = Theme.FontHeading
+		picture.Text = Icons.Accessories[accessory.Id] or Icons.Gear
+		picture.TextSize = 38
+		picture.Parent = row
+		Theme.AddCorner(picture, Theme.RadiusMedium)
+		Theme.AddStroke(picture, Theme.HoneyWood, 1.4, 0.45)
 
 		local btnText = if isEquipped
-			then "Equipped"
-			elseif unlocked then "Equip"
-			else ("Buy " .. Theme.FormatCoins(accessory.Price))
+			then Icons.Yes
+			elseif unlocked then Icons.YourTurn .. Icons.Moose
+			else Icons.Price(accessory.Price)
 		local btnColor = if isEquipped
 			then Theme.WarmGold
 			elseif unlocked then Theme.ForestPine
@@ -718,9 +590,9 @@ local function buildGearTab(parent: ScrollingFrame, data: PlayerData)
 			TextColor3 = btnTextColor,
 			AnchorPoint = Vector2.new(1, 0.5),
 			Position = UDim2.fromScale(1, 0.5),
-			Size = UDim2.fromOffset(106, 34),
+			Size = UDim2.fromOffset(116, 50),
 			CornerRadius = Theme.RadiusPill,
-			TextSize = 12,
+			TextSize = 22,
 		})
 		Theme.SetButtonStyle(actBtn, btnColor, btnTextColor, canAct)
 		actBtn.MouseButton1Click:Connect(function()
@@ -758,7 +630,7 @@ rebuild = function()
 	end
 
 	if coinsLabel then
-		coinsLabel.Text = Theme.FormatCoins(data.Coins) .. " Pinecones"
+		coinsLabel.Text = Icons.Coin .. " " .. Theme.FormatCoins(data.Coins)
 	end
 
 	if treatsTabBtn then
@@ -826,7 +698,7 @@ function GearShopUI.Init(deps: UIDeps)
 	storedDeps = deps
 
 	local gui = Theme.CreateScreenGui("CalebGearShopModal", 27)
-	local createdShell = Theme.MakeModalShell(gui, "Gear & Feed Shop", Theme.ForestPine, function()
+	local createdShell = Theme.MakeModalShell(gui, Icons.Shop, Theme.ForestPine, function()
 		deps.OpenPanel(nil)
 	end, {
 		Name = "GearShopOverlay",
@@ -840,16 +712,16 @@ function GearShopUI.Init(deps: UIDeps)
 	local topRow = Instance.new("Frame")
 	topRow.Name = "TabRow"
 	topRow.BackgroundTransparency = 1
-	topRow.Size = UDim2.new(1, 0, 0, 40)
+	topRow.Size = UDim2.new(1, 0, 0, 50)
 	topRow.Parent = createdShell.Body
 
-	local trBtn = Theme.CreateButton(topRow, "Treats", {
+	local trBtn = Theme.CreateButton(topRow, Icons.Feed, {
 		Name = "TreatsTabButton",
 		BackgroundColor3 = Theme.WarmGold,
 		TextColor3 = Theme.Ink,
-		Size = UDim2.fromOffset(118, 36),
+		Size = UDim2.fromOffset(118, 46),
 		CornerRadius = Theme.RadiusPill,
-		TextSize = 14,
+		TextSize = 28,
 	})
 	trBtn.MouseButton1Click:Connect(function()
 		activeTab = "Treats"
@@ -858,14 +730,14 @@ function GearShopUI.Init(deps: UIDeps)
 	end)
 	treatsTabBtn = trBtn
 
-	local gkBtn = Theme.CreateButton(topRow, "Gear & Tack", {
+	local gkBtn = Theme.CreateButton(topRow, Icons.Gear, {
 		Name = "GearTabButton",
 		BackgroundColor3 = Theme.CreamDark,
 		TextColor3 = Theme.Ink,
 		Position = UDim2.fromOffset(126, 0),
-		Size = UDim2.fromOffset(132, 36),
+		Size = UDim2.fromOffset(118, 46),
 		CornerRadius = Theme.RadiusPill,
-		TextSize = 14,
+		TextSize = 28,
 	})
 	gkBtn.MouseButton1Click:Connect(function()
 		activeTab = "Gear"
@@ -892,9 +764,9 @@ function GearShopUI.Init(deps: UIDeps)
 	cLbl.AutomaticSize = Enum.AutomaticSize.X
 	cLbl.Size = UDim2.fromScale(0, 1)
 	cLbl.Font = Theme.FontHeading
-	cLbl.Text = "0 Pinecones"
+	cLbl.Text = Icons.Coin .. " 0"
 	cLbl.TextColor3 = Theme.Ink
-	cLbl.TextSize = 13
+	cLbl.TextSize = 20
 	cLbl.Parent = balCard
 	coinsLabel = cLbl
 
@@ -903,8 +775,8 @@ function GearShopUI.Init(deps: UIDeps)
 	scroll.Name = "ShopContentScroll"
 	scroll.BackgroundTransparency = 1
 	scroll.BorderSizePixel = 0
-	scroll.Position = UDim2.fromOffset(0, 48)
-	scroll.Size = UDim2.new(1, 0, 1, -48)
+	scroll.Position = UDim2.fromOffset(0, 58)
+	scroll.Size = UDim2.new(1, 0, 1, -58)
 	scroll.CanvasSize = UDim2.fromScale(0, 0)
 	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	scroll.ScrollBarThickness = 6

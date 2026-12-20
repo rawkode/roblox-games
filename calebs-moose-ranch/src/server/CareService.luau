@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local CareLogic = require(ReplicatedStorage.Shared.CareLogic)
 local Config = require(ReplicatedStorage.Shared.Config)
+local Icons = require(ReplicatedStorage.Shared.Icons)
 local MooseCatalog = require(ReplicatedStorage.Shared.MooseCatalog)
 local RateLimiter = require(ReplicatedStorage.Shared.RateLimiter)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
@@ -126,7 +127,8 @@ local function addMuckBuildup(
 					"Stall #%d is getting stinky—time to muck it out! (Ew!)",
 					stallIndex
 				),
-			"warning"
+			"warning",
+			Icons.Muck
 		)
 		return true
 	end
@@ -190,7 +192,7 @@ local function performCareInternal(
 
 	local model = mooseServiceRef.GetMooseModel(mooseId)
 	if not model then
-		dataServiceRef.Notify(player, "That moose isn't nearby right now.", "error")
+		dataServiceRef.Notify(player, "That moose isn't nearby right now.", "error", Icons.Whistle)
 		return
 	end
 
@@ -205,7 +207,12 @@ local function performCareInternal(
 			not charRoot
 			or (charRoot.Position - mooseRoot.Position).Magnitude > CARE_INTERACT_RANGE
 		then
-			dataServiceRef.Notify(player, "Walk a little closer to care for this moose!", "warning")
+			dataServiceRef.Notify(
+				player,
+				"Walk a little closer to care for this moose!",
+				"warning",
+				Icons.ComeCloser
+			)
 			return
 		end
 	end
@@ -219,7 +226,8 @@ local function performCareInternal(
 			dataServiceRef.Notify(
 				player,
 				"Only " .. mooseName .. "'s owner can do that, but you can still pet them!",
-				"warning"
+				"warning",
+				Icons.Pet
 			)
 			return
 		end
@@ -229,7 +237,8 @@ local function performCareInternal(
 			dataServiceRef.Notify(
 				player,
 				"Give " .. mooseName .. " a moment before petting again!",
-				"info"
+				"info",
+				Icons.Wait
 			)
 			return
 		end
@@ -267,7 +276,8 @@ local function performCareInternal(
 		dataServiceRef.Notify(
 			player,
 			string.format("You gave %s a gentle pat!", mooseName),
-			"success"
+			"success",
+			Icons.Pet
 		)
 		return
 	end
@@ -288,7 +298,8 @@ local function performCareInternal(
 				math.ceil(remaining),
 				mooseData.Name
 			),
-			"info"
+			"info",
+			Icons.Wait
 		)
 		return
 	end
@@ -400,12 +411,13 @@ local function performCareInternal(
 		msg = string.format("%s feels so loved! (+%d Pinecones)", mooseData.Name, result.CoinReward)
 	end
 
-	dataServiceRef.Notify(player, msg, "success")
+	dataServiceRef.Notify(player, msg, "success", (Icons :: any)[result.Action])
 	if result.LeveledUp then
 		dataServiceRef.Notify(
 			player,
 			string.format("Bond Level %d reached with %s!", result.NewBondLevel, mooseData.Name),
-			"success"
+			"success",
+			Icons.Bond
 		)
 	end
 
@@ -485,7 +497,8 @@ local function handleMuckPrompt(prompt: ProximityPrompt, player: Player)
 		dataServiceRef.Notify(
 			player,
 			"Whew! Good thing you don't have to scoop someone else's moose stall!",
-			"info"
+			"info",
+			Icons.Muck
 		)
 		return
 	end
@@ -566,13 +579,15 @@ local function handleMuckPrompt(prompt: ProximityPrompt, player: Player)
 	dataServiceRef.Notify(
 		player,
 		string.format(MUCK_MESSAGES[muckMsgIndex], stallIndex, coinReward),
-		"success"
+		"success",
+		Icons.Clean
 	)
 	if leveledUp and targetMoose then
 		dataServiceRef.Notify(
 			player,
 			string.format("Bond Level %d reached with %s!", newBondLevel, targetMoose.Name),
-			"success"
+			"success",
+			Icons.Bond
 		)
 	end
 
@@ -605,7 +620,12 @@ local function handlePromptTriggered(prompt: ProximityPrompt, player: Player)
 
 	local nearestMooseId = findNearestOwnedMoose(player, origin, PROMPT_MOOSE_RANGE)
 	if not nearestMooseId then
-		dataServiceRef.Notify(player, "Bring one of your moose closer to use this!", "warning")
+		dataServiceRef.Notify(
+			player,
+			"Bring one of your moose closer to use this!",
+			"warning",
+			Icons.Whistle
+		)
 		return
 	end
 

@@ -7,6 +7,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
+local Icons = require(Shared:WaitForChild("Icons"))
 local MooseCatalog = require(Shared:WaitForChild("MooseCatalog"))
 local Types = require(Shared:WaitForChild("Types"))
 
@@ -20,6 +21,7 @@ local CareBarUI = {}
 local DETECT_RADIUS = 18
 local POLL_INTERVAL = 0.15
 local BRUSH_DURATION = 1.2
+local NEEDS_CARE_BELOW = 60
 
 local initialized = false
 
@@ -45,13 +47,13 @@ function CareBarUI.Init(deps: UIDeps)
 	container.BackgroundTransparency = 1
 	container.AnchorPoint = Vector2.new(0.5, 1)
 	container.Position = UDim2.new(0.5, 0, 1, -14)
-	container.Size = UDim2.new(0.94, 0, 0, 175)
+	container.Size = UDim2.new(0.94, 0, 0, 215)
 	container.Visible = false
 	container.Parent = gui
 
 	local rootConstraint = Instance.new("UISizeConstraint")
 	rootConstraint.MinSize = Vector2.new(290, 90)
-	rootConstraint.MaxSize = Vector2.new(780, 190)
+	rootConstraint.MaxSize = Vector2.new(680, 225)
 	rootConstraint.Parent = container
 
 	-- Persistent Leading status bar (stays visible even if player walks ahead of moose)
@@ -64,7 +66,7 @@ function CareBarUI.Init(deps: UIDeps)
 		CornerRadius = Theme.RadiusPill,
 		AnchorPoint = Vector2.new(0.5, 1),
 		Position = UDim2.fromScale(0.5, 1),
-		Size = UDim2.fromOffset(0, 46),
+		Size = UDim2.fromOffset(0, 60),
 		ZIndex = 4,
 	})
 	leadingBar.AutomaticSize = Enum.AutomaticSize.X
@@ -84,29 +86,29 @@ function CareBarUI.Init(deps: UIDeps)
 	leadingLabel.AutomaticSize = Enum.AutomaticSize.X
 	leadingLabel.Size = UDim2.fromOffset(0, 28)
 	leadingLabel.Font = Theme.FontHeading
-	leadingLabel.Text = "Leading"
+	leadingLabel.Text = Icons.Lead .. Icons.Moose
 	leadingLabel.TextColor3 = Theme.Ink
-	leadingLabel.TextSize = 14
+	leadingLabel.TextSize = 26
 	leadingLabel.LayoutOrder = 1
 	leadingLabel.Parent = leadingBar
 
-	local leadingReleaseBtn = Theme.CreateButton(leadingBar, "Release", {
+	local leadingReleaseBtn = Theme.CreateButton(leadingBar, Icons.Release, {
 		Name = "LeadingReleaseButton",
 		BackgroundColor3 = Theme.BerryCoral,
 		TextColor3 = Theme.White,
-		Size = UDim2.fromOffset(74, 32),
+		Size = UDim2.fromOffset(64, 46),
 		CornerRadius = Theme.RadiusPill,
-		TextSize = 12,
+		TextSize = 28,
 		LayoutOrder = 2,
 	})
 
-	local leadingToStallBtn = Theme.CreateButton(leadingBar, "To Stall", {
+	local leadingToStallBtn = Theme.CreateButton(leadingBar, Icons.Stall, {
 		Name = "LeadingToStallButton",
-		BackgroundColor3 = Theme.HoneyWoodDark,
+		BackgroundColor3 = Theme.Tint(Theme.HoneyWood),
 		TextColor3 = Theme.White,
-		Size = UDim2.fromOffset(74, 32),
+		Size = UDim2.fromOffset(64, 46),
 		CornerRadius = Theme.RadiusPill,
-		TextSize = 12,
+		TextSize = 28,
 		LayoutOrder = 3,
 	})
 
@@ -119,8 +121,8 @@ function CareBarUI.Init(deps: UIDeps)
 		StrokeTransparency = 0.12,
 		CornerRadius = Theme.RadiusMedium,
 		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -92),
-		Size = UDim2.fromOffset(0, 56),
+		Position = UDim2.new(0.5, 0, 1, -116),
+		Size = UDim2.fromOffset(0, 74),
 		ZIndex = 5,
 	})
 	treatPopover.AutomaticSize = Enum.AutomaticSize.X
@@ -143,14 +145,14 @@ function CareBarUI.Init(deps: UIDeps)
 		StrokeTransparency = 0.15,
 		CornerRadius = Theme.RadiusPill,
 		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -92),
-		Size = UDim2.fromOffset(230, 34),
+		Position = UDim2.new(0.5, 0, 1, -116),
+		Size = UDim2.fromOffset(230, 42),
 		ZIndex = 6,
 	})
 	brushOverlay.Visible = false
 	Theme.AddPadding(brushOverlay, 6, 6, 10, 10)
 
-	local brushBar = Theme.CreateProgressBar(brushOverlay, Theme.CreekBlue, 20, "Brushing coat...")
+	local brushBar = Theme.CreateProgressBar(brushOverlay, Theme.CreekBlue, 28, Icons.Brush)
 
 	-- Main Owned Moose Dock
 	local ownedDock = Theme.CreateCard(container, {
@@ -162,7 +164,7 @@ function CareBarUI.Init(deps: UIDeps)
 		CornerRadius = Theme.RadiusLarge,
 		AnchorPoint = Vector2.new(0.5, 1),
 		Position = UDim2.fromScale(0.5, 1),
-		Size = UDim2.new(1, 0, 0, 84),
+		Size = UDim2.new(1, 0, 0, 108),
 	})
 	Theme.AddPadding(ownedDock, 7, 8, 10, 10)
 
@@ -189,9 +191,9 @@ function CareBarUI.Init(deps: UIDeps)
 	ownedHint.Position = UDim2.fromScale(1, 0)
 	ownedHint.Size = UDim2.fromScale(0.42, 1)
 	ownedHint.Font = Theme.FontBold
-	ownedHint.Text = "E: Ride  •  L: Lead"
+	ownedHint.Text = "E " .. Icons.Ride .. "   L " .. Icons.Lead
 	ownedHint.TextColor3 = Theme.MutedInk
-	ownedHint.TextSize = 11
+	ownedHint.TextSize = 15
 	ownedHint.TextXAlignment = Enum.TextXAlignment.Right
 	ownedHint.Parent = ownedTopRow
 
@@ -200,7 +202,7 @@ function CareBarUI.Init(deps: UIDeps)
 	buttonsScroll.BackgroundTransparency = 1
 	buttonsScroll.BorderSizePixel = 0
 	buttonsScroll.Position = UDim2.fromOffset(0, 26)
-	buttonsScroll.Size = UDim2.new(1, 0, 0, 42)
+	buttonsScroll.Size = UDim2.new(1, 0, 0, 64)
 	buttonsScroll.CanvasSize = UDim2.fromScale(0, 0)
 	buttonsScroll.AutomaticCanvasSize = Enum.AutomaticSize.X
 	buttonsScroll.ScrollingDirection = Enum.ScrollingDirection.X
@@ -225,19 +227,19 @@ function CareBarUI.Init(deps: UIDeps)
 		CornerRadius = Theme.RadiusPill,
 		AnchorPoint = Vector2.new(0.5, 1),
 		Position = UDim2.fromScale(0.5, 1),
-		Size = UDim2.fromOffset(0, 52),
+		Size = UDim2.fromOffset(0, 68),
 	})
 	otherDock.AutomaticSize = Enum.AutomaticSize.X
 	otherDock.Visible = false
 	Theme.AddPadding(otherDock, 7, 7, 12, 12)
 
-	local petOtherBtn = Theme.CreateButton(otherDock, "Pet Moose", {
+	local petOtherBtn = Theme.CreateButton(otherDock, Icons.Pet, {
 		Name = "PetOtherButton",
 		BackgroundColor3 = Theme.BerryCoral,
 		TextColor3 = Theme.White,
-		Size = UDim2.fromOffset(0, 36),
+		Size = UDim2.fromOffset(0, 52),
 		CornerRadius = Theme.RadiusPill,
-		TextSize = 15,
+		TextSize = 26,
 	})
 	petOtherBtn.AutomaticSize = Enum.AutomaticSize.X
 	Theme.AddPadding(petOtherBtn, 0, 0, 16, 16)
@@ -286,21 +288,24 @@ function CareBarUI.Init(deps: UIDeps)
 			local available = treat.Infinite or count > 0
 			local countText = if treat.Infinite then "∞" else tostring(count)
 
-			local tBtn =
-				Theme.CreateButton(treatPopover, string.format("%s (%s)", treat.Name, countText), {
+			local tBtn = Theme.CreateButton(
+				treatPopover,
+				string.format("%s %s", Icons.Treats[treat.Id] or Icons.Feed, countText),
+				{
 					Name = "Treat_" .. treat.Id,
 					BackgroundColor3 = if available
 						then Theme.RgbToColor3(treat.Color)
 						else Theme.DisabledBg,
 					TextColor3 = if available then Theme.Ink else Theme.DisabledText,
-					Size = UDim2.fromOffset(0, 38),
+					Size = UDim2.fromOffset(0, 56),
 					CornerRadius = Theme.RadiusPill,
-					TextSize = 12,
+					TextSize = 26,
 					LayoutOrder = idx,
 					StrokeColor = Theme.HoneyWood,
 					StrokeThickness = 1.5,
 					StrokeTransparency = 0.4,
-				})
+				}
+			)
 			tBtn.AutomaticSize = Enum.AutomaticSize.X
 			tBtn.Active = available
 			Theme.AddPadding(tBtn, 0, 0, 11, 11)
@@ -324,13 +329,13 @@ function CareBarUI.Init(deps: UIDeps)
 			end)
 		end
 
-		local shopBtn = Theme.CreateButton(treatPopover, "+ Shop", {
+		local shopBtn = Theme.CreateButton(treatPopover, Icons.Shop, {
 			Name = "OpenTreatShopButton",
-			BackgroundColor3 = Theme.ForestPine,
+			BackgroundColor3 = Theme.Tint(Theme.ForestPine),
 			TextColor3 = Theme.White,
-			Size = UDim2.fromOffset(0, 38),
+			Size = UDim2.fromOffset(0, 56),
 			CornerRadius = Theme.RadiusPill,
-			TextSize = 12,
+			TextSize = 28,
 			LayoutOrder = 99,
 		})
 		shopBtn.AutomaticSize = Enum.AutomaticSize.X
@@ -342,20 +347,18 @@ function CareBarUI.Init(deps: UIDeps)
 	end
 
 	local function makeDockBtn(
-		label: string,
+		name: string,
+		icon: string,
 		color: Color3,
-		textColor: Color3,
-		width: number,
 		order: number,
 		onClick: () -> ()
 	): TextButton
-		local btn = Theme.CreateButton(buttonsScroll, label, {
-			Name = label .. "CareButton",
-			BackgroundColor3 = color,
-			TextColor3 = textColor,
-			Size = UDim2.fromOffset(width, 38),
+		local btn = Theme.CreateButton(buttonsScroll, icon, {
+			Name = name .. "CareButton",
+			BackgroundColor3 = Theme.Tint(color),
+			Size = UDim2.fromOffset(62, 54),
 			CornerRadius = Theme.RadiusMedium,
-			TextSize = 13,
+			TextSize = 32,
 			LayoutOrder = order,
 		})
 		btn.MouseButton1Click:Connect(onClick)
@@ -363,7 +366,7 @@ function CareBarUI.Init(deps: UIDeps)
 	end
 
 	-- Action buttons on owned dock
-	local feedBtn = makeDockBtn("Feed", Theme.WarmGold, Theme.Ink, 72, 1, function()
+	local feedBtn = makeDockBtn("Feed", Icons.Feed, Theme.WarmGold, 1, function()
 		if not currentMoose or not currentMoose.IsOwned then
 			return
 		end
@@ -377,7 +380,7 @@ function CareBarUI.Init(deps: UIDeps)
 		end
 	end)
 
-	local brushBtn = makeDockBtn("Brush", Theme.CreekBlue, Theme.White, 76, 2, function()
+	local brushBtn = makeDockBtn("Brush", Icons.Brush, Theme.CreekBlue, 2, function()
 		if not currentMoose or not currentMoose.IsOwned or isBrushing then
 			return
 		end
@@ -393,7 +396,7 @@ function CareBarUI.Init(deps: UIDeps)
 		brushOverlay.Visible = true
 		brushBar.Fill.Size = UDim2.fromScale(0, 1)
 		if brushBar.Label then
-			brushBar.Label.Text = "Brushing " .. targetMoose.MooseName .. "..."
+			brushBar.Label.Text = Icons.Brush .. " " .. Icons.Magic
 		end
 		local tween = TweenService:Create(
 			brushBar.Fill,
@@ -422,32 +425,25 @@ function CareBarUI.Init(deps: UIDeps)
 		end)
 	end)
 
-	local waterBtn = makeDockBtn(
-		"Water",
-		Color3.fromRGB(82, 168, 214),
-		Theme.White,
-		76,
-		3,
-		function()
-			if not currentMoose or not currentMoose.IsOwned then
-				return
-			end
-			if isOnCooldown(currentMoose.MooseId, "Water") then
-				return
-			end
-			closeTreatPicker()
-			cancelBrush()
-			setCooldown(currentMoose.MooseId, "Water")
-			if deps.Remotes.PerformCare then
-				deps.Remotes.PerformCare:FireServer({
-					MooseId = currentMoose.MooseId,
-					Action = "Water",
-				})
-			end
+	local waterBtn = makeDockBtn("Water", Icons.Water, Color3.fromRGB(82, 168, 214), 3, function()
+		if not currentMoose or not currentMoose.IsOwned then
+			return
 		end
-	)
+		if isOnCooldown(currentMoose.MooseId, "Water") then
+			return
+		end
+		closeTreatPicker()
+		cancelBrush()
+		setCooldown(currentMoose.MooseId, "Water")
+		if deps.Remotes.PerformCare then
+			deps.Remotes.PerformCare:FireServer({
+				MooseId = currentMoose.MooseId,
+				Action = "Water",
+			})
+		end
+	end)
 
-	local hoovesBtn = makeDockBtn("Hooves", Theme.HoneyWood, Theme.White, 78, 4, function()
+	local hoovesBtn = makeDockBtn("Hooves", Icons.Hooves, Theme.HoneyWood, 4, function()
 		if not currentMoose or not currentMoose.IsOwned then
 			return
 		end
@@ -465,7 +461,7 @@ function CareBarUI.Init(deps: UIDeps)
 		end
 	end)
 
-	local petBtn = makeDockBtn("Pet", Theme.BerryCoral, Theme.White, 68, 5, function()
+	local petBtn = makeDockBtn("Pet", Icons.Pet, Theme.BerryCoral, 5, function()
 		if not currentMoose or not currentMoose.IsOwned then
 			return
 		end
@@ -483,7 +479,7 @@ function CareBarUI.Init(deps: UIDeps)
 		end
 	end)
 
-	makeDockBtn("Ride", Theme.ForestPine, Theme.White, 76, 6, function()
+	makeDockBtn("Ride", Icons.Ride, Theme.ForestPine, 6, function()
 		if not currentMoose or not currentMoose.IsOwned then
 			return
 		end
@@ -496,7 +492,7 @@ function CareBarUI.Init(deps: UIDeps)
 
 	local LEAD_COLOR = Color3.fromRGB(208, 152, 76)
 
-	local leadBtn = makeDockBtn("Lead", LEAD_COLOR, Theme.White, 76, 7, function()
+	local leadBtn = makeDockBtn("Lead", Icons.Lead, LEAD_COLOR, 7, function()
 		if not currentMoose or not currentMoose.IsOwned then
 			return
 		end
@@ -507,7 +503,7 @@ function CareBarUI.Init(deps: UIDeps)
 		end
 	end)
 
-	makeDockBtn("To Stall", Theme.HoneyWoodDark, Theme.White, 80, 8, function()
+	makeDockBtn("ToStall", Icons.Stall, Theme.HoneyWood, 8, function()
 		if not currentMoose or not currentMoose.IsOwned then
 			return
 		end
@@ -518,7 +514,7 @@ function CareBarUI.Init(deps: UIDeps)
 		end
 	end)
 
-	makeDockBtn("Gear", Theme.AuroraViolet, Theme.White, 74, 9, function()
+	makeDockBtn("Gear", Icons.Gear, Theme.AuroraViolet, 9, function()
 		if not currentMoose or not currentMoose.IsOwned then
 			return
 		end
@@ -650,14 +646,43 @@ function CareBarUI.Init(deps: UIDeps)
 		return bestMoose
 	end
 
-	local function refreshCooldownVisuals(mooseId: string)
-		feedBtn.BackgroundTransparency = if isOnCooldown(mooseId, "Feed") then 0.45 else 0
-		brushBtn.BackgroundTransparency = if isOnCooldown(mooseId, "Brush") or isBrushing
-			then 0.45
-			else 0
-		waterBtn.BackgroundTransparency = if isOnCooldown(mooseId, "Water") then 0.45 else 0
-		hoovesBtn.BackgroundTransparency = if isOnCooldown(mooseId, "Hooves") then 0.45 else 0
-		petBtn.BackgroundTransparency = if isOnCooldown(mooseId, "Pet") then 0.45 else 0
+	-- The button that fixes a low stat wiggles inside a thick ring, so it is clear what to press
+	local careButtons: { { Action: string, Stat: string?, Button: TextButton, Stroke: UIStroke? } } =
+		{}
+	for _, entry in
+		{
+			{ Action = "Feed", Stat = "Hunger", Button = feedBtn },
+			{ Action = "Brush", Stat = "Cleanliness", Button = brushBtn },
+			{ Action = "Water", Stat = "Thirst", Button = waterBtn },
+			{ Action = "Hooves", Stat = nil, Button = hoovesBtn },
+			{ Action = "Pet", Stat = "Happiness", Button = petBtn },
+		} :: { { Action: string, Stat: string?, Button: TextButton } }
+	do
+		table.insert(careButtons, {
+			Action = entry.Action,
+			Stat = entry.Stat,
+			Button = entry.Button,
+			Stroke = entry.Button:FindFirstChildOfClass("UIStroke"),
+		})
+	end
+
+	local function refreshCareButtons(mooseId: string)
+		local moose = deps.State.GetMooseById(mooseId)
+		local tilt = if math.floor(os.clock() * 2.5) % 2 == 0 then 5 else -5
+		for _, care in careButtons do
+			local resting = isOnCooldown(mooseId, care.Action)
+				or (care.Action == "Brush" and isBrushing)
+			local value = if moose and care.Stat then moose.Stats[care.Stat] else nil
+			local needed = not resting and type(value) == "number" and value < NEEDS_CARE_BELOW
+			care.Button.BackgroundTransparency = if resting then 0.6 else 0
+			care.Button.TextTransparency = if resting then 0.6 else 0
+			care.Button.Rotation = if needed then tilt else 0
+			if care.Stroke then
+				care.Stroke.Color = if needed then Theme.BerryCoral else Theme.HoneyWoodDark
+				care.Stroke.Thickness = if needed then 3 else 1.5
+				care.Stroke.Transparency = if needed then 0 else 0.55
+			end
+		end
 	end
 
 	local function refreshLeadingVisuals(nearest: NearbyMoose?)
@@ -667,18 +692,18 @@ function CareBarUI.Init(deps: UIDeps)
 
 		if nearest and nearest.IsOwned then
 			if ledId == nearest.MooseId then
-				leadBtn.Text = "Release"
-				Theme.SetButtonStyle(leadBtn, Theme.BerryCoral, Theme.White, true)
+				leadBtn.Text = Icons.Release
+				Theme.SetButtonStyle(leadBtn, Theme.Tint(Theme.BerryCoral), Theme.Ink, true)
 			else
-				leadBtn.Text = "Lead"
-				Theme.SetButtonStyle(leadBtn, LEAD_COLOR, Theme.White, true)
+				leadBtn.Text = Icons.Lead
+				Theme.SetButtonStyle(leadBtn, Theme.Tint(LEAD_COLOR), Theme.Ink, true)
 			end
 		end
 
 		if isLeading then
 			local ledMoose = deps.State.GetMooseById(ledId)
 			local ledName = if ledMoose then ledMoose.Name else "Moose"
-			leadingLabel.Text = "Leading " .. ledName
+			leadingLabel.Text = Icons.Lead .. Icons.Moose .. " " .. ledName
 			if not nearest then
 				container.Visible = true
 				ownedDock.Visible = false
@@ -686,7 +711,7 @@ function CareBarUI.Init(deps: UIDeps)
 				leadingBar.Position = UDim2.fromScale(0.5, 1)
 				leadingBar.Visible = true
 			else
-				leadingBar.Position = UDim2.new(0.5, 0, 1, -92)
+				leadingBar.Position = UDim2.new(0.5, 0, 1, -116)
 				leadingBar.Visible = not treatPopover.Visible and not brushOverlay.Visible
 			end
 		else
@@ -724,12 +749,12 @@ function CareBarUI.Init(deps: UIDeps)
 				ownedDock.Visible = true
 				otherDock.Visible = false
 				ownedTitle.Text = nearest.MooseName
-				refreshCooldownVisuals(nearest.MooseId)
+				refreshCareButtons(nearest.MooseId)
 			elseif nearest then
 				container.Visible = true
 				ownedDock.Visible = false
 				otherDock.Visible = true
-				petOtherBtn.Text = "Pet " .. nearest.MooseName
+				petOtherBtn.Text = Icons.Pet .. " " .. nearest.MooseName
 				petOtherBtn.BackgroundTransparency = if isOnCooldown(nearest.MooseId, "Pet")
 					then 0.45
 					else 0

@@ -5,6 +5,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local Icons = require(ReplicatedStorage.Shared.Icons)
 local MonetizationConfig = require(ReplicatedStorage.Shared.MonetizationConfig)
 local MonetizationLogic = require(ReplicatedStorage.Shared.MonetizationLogic)
 local RateLimiter = require(ReplicatedStorage.Shared.RateLimiter)
@@ -91,7 +92,7 @@ local function handleRequestProductPurchase(player: Player, payload: any)
 
 	local canPrompt, err = MonetizationLogic.CanPromptProduct(data, product.Id)
 	if not canPrompt then
-		dataServiceRef.Notify(player, err or "You already own this upgrade!", "info")
+		dataServiceRef.Notify(player, err or "You already own this upgrade!", "info", Icons.Yes)
 		return
 	end
 
@@ -104,7 +105,7 @@ local function handleRequestProductPurchase(player: Player, payload: any)
 			end
 			dataServiceRef.MarkDirty(player)
 			dataServiceRef.SyncClient(player)
-			dataServiceRef.Notify(player, "[Owner Perk] " .. summary, "reward")
+			dataServiceRef.Notify(player, "[Owner Perk] " .. summary, "reward", Icons.Gift)
 		end
 		return
 	end
@@ -113,7 +114,8 @@ local function handleRequestProductPurchase(player: Player, payload: any)
 		dataServiceRef.Notify(
 			player,
 			"Robux purchases aren't enabled yet—the game owner needs to link Developer Product IDs in Creator Hub.",
-			"info"
+			"info",
+			Icons.Locked
 		)
 		return
 	end
@@ -222,7 +224,7 @@ function MonetizationService.HandleReceipt(receiptInfo: any): Enum.ProductPurcha
 			plotServiceRef.UpdateUnlockedStalls(player, data.UnlockedStalls)
 		end
 		dataServiceRef.SyncClient(player)
-		dataServiceRef.Notify(player, "Thank you! " .. summary, "reward")
+		dataServiceRef.Notify(player, "Thank you! " .. summary, "reward", Icons.Gift)
 		decision = granted
 	end)
 

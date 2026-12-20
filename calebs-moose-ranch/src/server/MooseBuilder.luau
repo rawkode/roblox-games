@@ -6,6 +6,7 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CareLogic = require(Shared:WaitForChild("CareLogic"))
 local Config = require(Shared:WaitForChild("Config"))
+local Icons = require(Shared:WaitForChild("Icons"))
 local MooseCatalog = require(Shared:WaitForChild("MooseCatalog"))
 local Types = require(Shared:WaitForChild("Types"))
 
@@ -30,10 +31,10 @@ type RGB = Types.RGB
 local MooseBuilder = {}
 
 local MOOD_STYLE: { [string]: { Icon: string, Color: Color3 } } = {
-	Thriving = { Icon = "✨", Color = Color3.fromRGB(255, 224, 128) },
-	Happy = { Icon = "💛", Color = Color3.fromRGB(168, 238, 176) },
-	Content = { Icon = "🌿", Color = Color3.fromRGB(186, 220, 248) },
-	["Needs Care"] = { Icon = "💧", Color = Color3.fromRGB(255, 176, 152) },
+	Thriving = { Icon = Icons.Mood.Thriving, Color = Color3.fromRGB(255, 224, 128) },
+	Happy = { Icon = Icons.Mood.Happy, Color = Color3.fromRGB(168, 238, 176) },
+	Content = { Icon = Icons.Mood.Content, Color = Color3.fromRGB(186, 220, 248) },
+	["Needs Care"] = { Icon = Icons.Mood["Needs Care"], Color = Color3.fromRGB(255, 176, 152) },
 }
 
 local AURORA_PRISM_PALETTE: { Color3 } = {
@@ -388,7 +389,7 @@ local function createOverheadGui(model: Model, adornee: BasePart, offsetY: numbe
 	subLabel.Font = Enum.Font.GothamBold
 	subLabel.TextColor3 = Color3.fromRGB(255, 224, 128)
 	subLabel.TextScaled = true
-	subLabel.Text = "Bond Lv 1 • ✨ Thriving"
+	subLabel.Text = Icons.Bond .. " 1  " .. Icons.Mood.Thriving
 	subLabel.Parent = bg
 
 	return gui
@@ -2583,7 +2584,7 @@ function MooseBuilder.UpdateOverhead(model: Model, mooseData: MooseData)
 		local mood = CareLogic.GetMood(mooseData.Stats)
 		local style = MOOD_STYLE[mood] or MOOD_STYLE.Content
 		local bondLevel = mooseData.Stats.BondLevel
-		statusLabel.Text = string.format("Bond Lv %d • %s %s", bondLevel, style.Icon, mood)
+		statusLabel.Text = string.format("%s %d  %s", Icons.Bond, bondLevel, style.Icon)
 		statusLabel.TextColor3 = style.Color
 	end
 end

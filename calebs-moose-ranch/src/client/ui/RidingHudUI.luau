@@ -1,7 +1,10 @@
 --!strict
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
+
+local Icons = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Icons"))
 
 local Theme = require(script.Parent.Theme)
 
@@ -10,6 +13,16 @@ type UIDeps = Theme.UIDeps
 local RidingHudUI = {}
 
 local initialized = false
+
+local KEY_HINTS =
+	string.format("Shift %s   Space %s   F %s", Icons.Gait.Trot, Icons.Jump, Icons.GetOff)
+local GLIDE_KEY_HINTS = string.format(
+	"Shift %s   Space %s%s   F %s",
+	Icons.Gait.Trot,
+	Icons.Jump,
+	Icons.Glide,
+	Icons.GetOff
+)
 
 local function getGaitColor(gait: string): Color3
 	if gait == "Gallop" then
@@ -34,13 +47,13 @@ function RidingHudUI.Init(deps: UIDeps)
 	root.BackgroundTransparency = 1
 	root.AnchorPoint = Vector2.new(0.5, 1)
 	root.Position = UDim2.new(0.5, 0, 1, -14)
-	root.Size = UDim2.new(0.92, 0, 0, 118)
+	root.Size = UDim2.new(0.92, 0, 0, 134)
 	root.Visible = false
 	root.Parent = gui
 
 	local rootConstraint = Instance.new("UISizeConstraint")
 	rootConstraint.MinSize = Vector2.new(320, 110)
-	rootConstraint.MaxSize = Vector2.new(740, 130)
+	rootConstraint.MaxSize = Vector2.new(740, 146)
 	rootConstraint.Parent = root
 
 	local rootLayout = Instance.new("UIListLayout")
@@ -52,7 +65,8 @@ function RidingHudUI.Init(deps: UIDeps)
 	rootLayout.Parent = root
 
 	-- Fresh Hooves buff badge
-	local buffBadge = Theme.CreateBadge(root, "Fresh Hooves! 0:00", Theme.WarmGold, Theme.Ink, 1)
+	local buffBadge =
+		Theme.CreateBadge(root, Icons.Hooves .. Icons.Speed, Theme.WarmGold, Theme.Ink, 1)
 	buffBadge.Visible = false
 	Theme.AddStroke(buffBadge, Theme.HoneyWood, 1.5, 0.35)
 	local buffLabel = buffBadge:FindFirstChild("Label") :: TextLabel
@@ -65,7 +79,7 @@ function RidingHudUI.Init(deps: UIDeps)
 		StrokeThickness = 2.5,
 		StrokeTransparency = 0.18,
 		CornerRadius = Theme.RadiusLarge,
-		Size = UDim2.new(1, 0, 0, 66),
+		Size = UDim2.new(1, 0, 0, 76),
 		LayoutOrder = 2,
 	})
 	Theme.AddPadding(dock, 8, 8, 12, 12)
@@ -79,13 +93,13 @@ function RidingHudUI.Init(deps: UIDeps)
 	dockLayout.Parent = dock
 
 	-- Left: Gait cycle button
-	local gaitBtn = Theme.CreateButton(dock, "Trot", {
+	local gaitBtn = Theme.CreateButton(dock, Icons.Gait.Trot, {
 		Name = "GaitButton",
 		BackgroundColor3 = Theme.WarmGold,
 		TextColor3 = Theme.Ink,
-		Size = UDim2.fromOffset(82, 46),
+		Size = UDim2.fromOffset(70, 56),
 		CornerRadius = Theme.RadiusMedium,
-		TextSize = 14,
+		TextSize = 34,
 		LayoutOrder = 1,
 	})
 	gaitBtn.MouseButton1Click:Connect(function()
@@ -93,13 +107,13 @@ function RidingHudUI.Init(deps: UIDeps)
 	end)
 
 	-- Trail School Memory Circuit button
-	local schoolBtn = Theme.CreateButton(dock, "School", {
+	local schoolBtn = Theme.CreateButton(dock, Icons.School, {
 		Name = "SchoolCircuitButton",
 		BackgroundColor3 = Theme.CreekBlue,
 		TextColor3 = Theme.White,
-		Size = UDim2.fromOffset(74, 46),
+		Size = UDim2.fromOffset(70, 56),
 		CornerRadius = Theme.RadiusMedium,
-		TextSize = 13,
+		TextSize = 32,
 		LayoutOrder = 2,
 	})
 	schoolBtn.MouseButton1Click:Connect(function()
@@ -110,7 +124,7 @@ function RidingHudUI.Init(deps: UIDeps)
 	local centerCol = Instance.new("Frame")
 	centerCol.Name = "CenterColumn"
 	centerCol.BackgroundTransparency = 1
-	centerCol.Size = UDim2.new(1, -486, 1, 0)
+	centerCol.Size = UDim2.new(1, -434, 1, 0)
 	centerCol.LayoutOrder = 3
 	centerCol.Parent = dock
 
@@ -122,7 +136,7 @@ function RidingHudUI.Init(deps: UIDeps)
 	mooseTitle.BackgroundTransparency = 1
 	mooseTitle.Size = UDim2.new(1, 0, 0, 20)
 	mooseTitle.Font = Theme.FontHeading
-	mooseTitle.Text = "Riding"
+	mooseTitle.Text = Icons.Ride
 	mooseTitle.TextColor3 = Theme.Ink
 	mooseTitle.TextSize = 15
 	mooseTitle.TextXAlignment = Enum.TextXAlignment.Left
@@ -135,39 +149,39 @@ function RidingHudUI.Init(deps: UIDeps)
 	staminaWrap.Size = UDim2.new(1, 0, 0, 18)
 	staminaWrap.Parent = centerCol
 
-	local staminaBar = Theme.CreateProgressBar(staminaWrap, Theme.ForestPine, 18, "Stamina")
+	local staminaBar = Theme.CreateProgressBar(staminaWrap, Theme.ForestPine, 22, Icons.Stamina)
 
 	-- Right: Touch-friendly Jump / Hold Glide button
-	local jumpBtn = Theme.CreateButton(dock, "Jump", {
+	local jumpBtn = Theme.CreateButton(dock, Icons.Jump, {
 		Name = "JumpButton",
 		BackgroundColor3 = Theme.ForestPine,
 		TextColor3 = Theme.White,
-		Size = UDim2.fromOffset(118, 48),
+		Size = UDim2.fromOffset(104, 56),
 		CornerRadius = Theme.RadiusMedium,
-		TextSize = 14,
+		TextSize = 34,
 		TextWrapped = true,
 		LayoutOrder = 4,
 	})
 
 	-- Return moose straight to its stall button
-	local toStallBtn = Theme.CreateButton(dock, "To Stall", {
+	local toStallBtn = Theme.CreateButton(dock, Icons.Stall, {
 		Name = "ReturnToStallButton",
-		BackgroundColor3 = Theme.HoneyWood,
+		BackgroundColor3 = Theme.Tint(Theme.HoneyWood),
 		TextColor3 = Theme.White,
-		Size = UDim2.fromOffset(74, 46),
+		Size = UDim2.fromOffset(70, 56),
 		CornerRadius = Theme.RadiusMedium,
-		TextSize = 13,
+		TextSize = 32,
 		LayoutOrder = 5,
 	})
 
 	-- Dismount button
-	local dismountBtn = Theme.CreateButton(dock, "Dismount", {
+	local dismountBtn = Theme.CreateButton(dock, Icons.GetOff, {
 		Name = "DismountButton",
 		BackgroundColor3 = Theme.BerryCoral,
 		TextColor3 = Theme.White,
-		Size = UDim2.fromOffset(84, 46),
+		Size = UDim2.fromOffset(70, 56),
 		CornerRadius = Theme.RadiusMedium,
-		TextSize = 13,
+		TextSize = 32,
 		LayoutOrder = 6,
 	})
 
@@ -175,14 +189,14 @@ function RidingHudUI.Init(deps: UIDeps)
 	local hintLbl = Instance.new("TextLabel")
 	hintLbl.Name = "KeyHints"
 	hintLbl.BackgroundTransparency = 1
-	hintLbl.Size = UDim2.new(1, 0, 0, 16)
+	hintLbl.Size = UDim2.new(1, 0, 0, 20)
 	hintLbl.LayoutOrder = 3
 	hintLbl.Font = Theme.FontBold
-	hintLbl.Text = "Shift: Gait  •  Space: Jump  •  F: Dismount"
+	hintLbl.Text = KEY_HINTS
 	hintLbl.TextColor3 = Theme.Cream
 	hintLbl.TextStrokeTransparency = 0.55
 	hintLbl.TextStrokeColor3 = Theme.Ink
-	hintLbl.TextSize = 12
+	hintLbl.TextSize = 16
 	hintLbl.Parent = root
 
 	local isGlideHeld = false
@@ -250,10 +264,10 @@ function RidingHudUI.Init(deps: UIDeps)
 		root.Visible = true
 		local rState = deps.Riding.GetRidingState()
 		local moose = deps.State.GetMooseById(mountedId)
-		mooseTitle.Text = if moose then moose.Name else "Riding"
+		mooseTitle.Text = if moose then moose.Name else Icons.Ride
 
 		local gait = rState.Gait or "Trot"
-		gaitBtn.Text = gait
+		gaitBtn.Text = Icons.Gait[gait] or Icons.Gait.Trot
 		Theme.SetButtonStyle(
 			gaitBtn,
 			getGaitColor(gait),
@@ -265,31 +279,27 @@ function RidingHudUI.Init(deps: UIDeps)
 		local stam = math.clamp(rState.Stamina or 0, 0, maxStam)
 		local ratio = stam / maxStam
 		local stamColor = if ratio > 0.35 then Theme.ForestPine else Theme.BerryCoral
-		staminaBar.SetProgress(
-			ratio,
-			string.format("Stamina %d%%", math.floor(ratio * 100)),
-			stamColor
-		)
+		staminaBar.SetProgress(ratio, Icons.Stamina, stamColor)
 
 		if rState.CanGlide then
-			jumpBtn.Text = if rState.IsGliding then "Gliding!" else "Jump / Hold Glide"
+			jumpBtn.Text = if rState.IsGliding then Icons.Glide else Icons.Jump .. Icons.Glide
 			Theme.SetButtonStyle(
 				jumpBtn,
 				if rState.IsGliding then Theme.AuroraViolet else Theme.CreekBlue,
 				Theme.White,
 				true
 			)
-			hintLbl.Text = "Shift: Gait  •  Space: Jump / Hold Glide  •  F: Dismount"
+			hintLbl.Text = GLIDE_KEY_HINTS
 		else
-			jumpBtn.Text = "Jump"
+			jumpBtn.Text = Icons.Jump
 			Theme.SetButtonStyle(jumpBtn, Theme.ForestPine, Theme.White, true)
-			hintLbl.Text = "Shift: Gait  •  Space: Jump  •  F: Dismount"
+			hintLbl.Text = KEY_HINTS
 		end
 
 		local buffLeft = rState.HoofBuffRemaining or 0
 		if buffLeft > 0 then
 			buffBadge.Visible = true
-			buffLabel.Text = "Fresh Hooves! " .. Theme.FormatDuration(buffLeft)
+			buffLabel.Text = Icons.Hooves .. Icons.Speed .. " " .. Theme.FormatDuration(buffLeft)
 		else
 			buffBadge.Visible = false
 		end

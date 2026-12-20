@@ -6,6 +6,7 @@ local Workspace = game:GetService("Workspace")
 
 local CareLogic = require(ReplicatedStorage.Shared.CareLogic)
 local Config = require(ReplicatedStorage.Shared.Config)
+local Icons = require(ReplicatedStorage.Shared.Icons)
 local RateLimiter = require(ReplicatedStorage.Shared.RateLimiter)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local SchoolCircuitLogic = require(ReplicatedStorage.Shared.SchoolCircuitLogic)
@@ -102,7 +103,8 @@ local function handleStart(player: Player, payload: any)
 		dataServiceRef.Notify(
 			player,
 			"Mount one of your moose first to ride the Trail School circuit!",
-			"warning"
+			"warning",
+			Icons.Ride
 		)
 		return
 	end
@@ -135,7 +137,8 @@ local function handleStart(player: Player, payload: any)
 	dataServiceRef.Notify(
 		player,
 		string.format("Watch the golden orb! Remember all %d trail markers.", #sequence),
-		"info"
+		"info",
+		Icons.Watch
 	)
 end
 
@@ -149,7 +152,12 @@ local function handleBeginRepeat(player: Player, payload: any)
 	end
 	if SchoolCircuitLogic.BeginRepeat(session) then
 		syncToPlayer(player, session, { Event = "repeat_begin" })
-		dataServiceRef.Notify(player, "Your turn! Ride the circuit from memory!", "info")
+		dataServiceRef.Notify(
+			player,
+			"Your turn! Ride the circuit from memory!",
+			"info",
+			Icons.YourTurn
+		)
 	end
 end
 
@@ -168,12 +176,22 @@ local function handleReplayDemo(player: Player, payload: any)
 
 	local ok, err = SchoolCircuitLogic.RequestReplayDemo(session)
 	if not ok then
-		dataServiceRef.Notify(player, err or "Cannot replay the demo right now.", "info")
+		dataServiceRef.Notify(
+			player,
+			err or "Cannot replay the demo right now.",
+			"info",
+			Icons.Watch
+		)
 		return
 	end
 
 	syncToPlayer(player, session, { Event = "replaying" })
-	dataServiceRef.Notify(player, "Watch closely! This is your one ranger peek.", "info")
+	dataServiceRef.Notify(
+		player,
+		"Watch closely! This is your one ranger peek.",
+		"info",
+		Icons.Watch
+	)
 end
 
 local function handleTouchMarker(player: Player, payload: any)
@@ -236,7 +254,8 @@ local function handleTouchMarker(player: Player, payload: any)
 				session.Mistakes,
 				session.MaxMistakes
 			),
-			"warning"
+			"warning",
+			Icons.No
 		)
 	elseif eval.Result == "failed" then
 		sessions[userId] = nil
@@ -247,7 +266,8 @@ local function handleTouchMarker(player: Player, payload: any)
 		dataServiceRef.Notify(
 			player,
 			"Good try! Watch a fresh circuit and give it another go!",
-			"warning"
+			"warning",
+			Icons.Again
 		)
 	elseif eval.Result == "completed" then
 		sessions[userId] = nil
@@ -301,7 +321,8 @@ local function handleTouchMarker(player: Player, payload: any)
 					eval.PerfectBonus,
 					eval.BondReward
 				),
-				"reward"
+				"reward",
+				Icons.Party
 			)
 		else
 			dataServiceRef.Notify(
@@ -311,7 +332,8 @@ local function handleTouchMarker(player: Player, payload: any)
 					eval.CoinsReward,
 					eval.BondReward
 				),
-				"success"
+				"success",
+				Icons.Party
 			)
 		end
 
@@ -319,7 +341,8 @@ local function handleTouchMarker(player: Player, payload: any)
 			dataServiceRef.Notify(
 				player,
 				string.format("Bond Level %d reached with %s!", newBondLevel, moose.Name),
-				"success"
+				"success",
+				Icons.Bond
 			)
 		end
 
@@ -388,7 +411,8 @@ function SchoolCircuitService.Init(
 					dataServiceRef.Notify(
 						player,
 						"Trail School circuit paused because you dismounted.",
-						"info"
+						"info",
+						Icons.GetOff
 					)
 				end
 			end

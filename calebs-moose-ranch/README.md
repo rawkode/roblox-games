@@ -16,8 +16,27 @@ calebs-moose-ranch/
 │   └── client/            # Riding controller, moose animator, VFX/audio, cozy ranch HUD & shop UIs
 └── tests/
     ├── run.luau           # Headless Lune unit tests & E2E simulation for shared logic
-    └── regression.luau    # Headless Lune regression suite (persistence, concurrency, Trail School, leading, 3D anatomy)
+    ├── regression.luau    # Headless Lune regression suite (persistence, concurrency, Trail School, leading, 3D anatomy)
+    └── ui.luau            # Builds every client panel headlessly and fails if one shows words
 ```
+
+## Playing Without Reading
+
+Caleb's Moose Ranch is made for players who can't read yet. Buttons, signs, prompts, stats and popups
+are pictures, and typing a name is always optional.
+
+- `src/shared/Icons.luau` holds every picture. A care stat and the button that restores it share one:
+  the 💧 bar is low, so press 💧. That button also wiggles inside a red ring.
+- `src/client/ui/MoosePortrait.luau` draws moose for the starter, adoption, ranch and gear screens, so
+  breeds, coats, markings and tack are picked by look.
+- Trail School stations are pictures (🍎 🌙 🌲 🐟 🍇 🦊 🐸 🌸). The code still identifies them by arena
+  letter.
+- Messages lead with a large picture, with a small caption for grown-ups. Pass the picture as the last
+  argument to `DataService.Notify`.
+- Items sold for Robux keep their words, so a grown-up can read what is being bought.
+
+`tests/ui.luau` fails when a panel shows words or a new treat, accessory, station or product has no
+picture.
 
 ## Prerequisites
 
@@ -103,6 +122,7 @@ Run from `calebs-moose-ranch/`:
 # Run shared logic unit tests and regression suite with Lune
 lune run tests/run.luau
 lune run tests/regression.luau
+lune run tests/ui.luau
 
 # Build the place file to verify Rojo manifest and source layout
 rojo build -o calebs-moose-ranch.rbxl
@@ -117,13 +137,14 @@ selene src tests
 
 ## Playtest Checklist
 
+- [ ] **No Reading Needed**: Every picture shows up (no empty boxes) on a phone, a tablet and a computer, and a non-reader can claim a moose, feed it, ride it and come home.
 - [ ] **First Join & Starter Moose**: Joining for the first time assigns one of the 6 pinewoods ranch plots and prompts you to claim a starter moose (**Acorn** Woodland Calf, **Birch** Eastern Moose, or **River** River Moose).
 - [ ] **Ranch & Stalls**: Confirm your moose spawns in its cedar timber stall, moving it between stall and fenced paddock works, and unlocking extra stalls (3–6) deducts Pinecones and opens the stall.
 - [ ] **Care Loop**: Test **Feed** (Fresh Willow Twigs, Crisp Apples, Wild Forest Berries, Golden Maple Treats), **Brush**, **Water**, **Hooves** (speed buff), and **Pet**. Verify cooldowns, visual/audio care effects, stat bars updating, and Bond XP / level progression.
-- [ ] **Yucky Stall Muck-Out**: Feed a moose or wait for its stall to get stinky, inspect the lumpy brown pile with rising green stink clouds, buzzing flies, and `"Ew! Stinky Stall!"` sign, hold the `MuckPrompt` to scoop it out with soggy splat audio/FX and an `"Ew! Yuck!"` popup, and confirm the `+25 Pinecones` reward plus Cleanliness/Happiness/Bond boost.
+- [ ] **Yucky Stall Muck-Out**: Feed a moose or wait for its stall to get stinky, inspect the lumpy brown pile with rising green stink clouds, buzzing flies, and 💩🧹 sign, hold the `MuckPrompt` to scoop it out with soggy splat audio/FX and a 💩 popup, and confirm the `+25 Pinecones` reward plus Cleanliness/Happiness/Bond boost.
 - [ ] **Riding & Gaits**: Mount and dismount your moose, cycle through **Walk**, **Trot**, and **Gallop**, jump log hurdles in the Woodland Arena for Pinecone/bond rewards, and test **Whistle** and **Home**.
-- [ ] **Leading & Return to Stall**: Walk near your moose and press **`L`** (or click **Lead**) to attach a visible lead rope; verify your moose walks/trots smoothly behind you and stays with you on **Home**. Use **Release** (or mount your moose) to drop the rope, and verify **To Stall** works from the Care Bar, the Leading bar, the Riding HUD (auto-dismounting cleanly), and the Ranch UI.
-- [ ] **Trail School Memory Circuit**: Open **Trail School** (via the `School` button while riding or the `TrailSchoolBoard` outside the Arena South Gate), pick **Calf Club Trail**, **Ranger Trail Test**, or **King Moose Circuit**, watch the glowing golden orb guide you through the 8 trail letters (`A–K–E–H–C–M–B–F`), ride the pattern from memory, test the one-time **Peek** button and mistake hearts, and confirm Pinecone + Perfect Memory Bonus + Bond XP rewards.
+- [ ] **Leading & Return to Stall**: Walk near your moose and press **`L`** (or click 🚶) to attach a visible lead rope; verify your moose walks/trots smoothly behind you and stays with you on **Home**. Use 👋 (or mount your moose) to drop the rope, and verify 🛏️ works from the Care Bar, the Leading bar, the Riding HUD (auto-dismounting cleanly), and the Ranch UI.
+- [ ] **Trail School Memory Circuit**: Open **Trail School** (via the 🎯 button while riding or the `TrailSchoolBoard` outside the Arena South Gate), pick a one, two or three 🎯 trail, watch the glowing golden orb guide you through the 8 picture stations, ride the pattern from memory, test the one-time 👀 button and mistake hearts, and confirm Pinecone + Perfect Memory Bonus + Bond XP rewards.
 - [ ] **Golden Pinecones**: Ride along the Scenic Pine Trail and across the Moose Creek wooden bridge to collect spinning Golden Pinecones and verify they respawn after the cooldown.
 - [ ] **Moose Adoption Lodge**: Visit the Adoption Lodge (`-55, 0, -55`), browse 7 realistic and 4 magical moose breeds (including **Crystal Antler Moose**, **Sky Winged Moose** glide, **Starlight Aurora Moose**, and **Caleb's King Moose**), customize coat, marking, and antler finish, name your moose, and adopt it.
 - [ ] **Gear & Feed Shop**: Visit the Gear Shop (`55, 0, -55`), purchase treats, unlock gear colors and 3D moose accessories (**Antler Ribbons**, **Pinecone Crown**, **Aurora Antler Lanterns**, **Ranger Trail Packs**), and equip them on your active moose.
@@ -139,7 +160,7 @@ selene src tests
 
 ## Monetization (Developer Products) & Owner Perks
 
-Stall upgrades remain fully earnable with free **Pinecones** (`250 / 500 / 850 / 1,300`), and players can also open the **Ranch Shop** (`Shop` button, `+` on the Pinecone pill, or the `Instant` buttons in Ranch/Gear Shop) for optional instant Robux upgrades:
+Stall upgrades remain fully earnable with free **Pinecones** (`250 / 500 / 850 / 1,300`), and players can also open the **Ranch Shop** (any `R$` button, or `+` on the Pinecone pill) for optional instant Robux upgrades:
 
 | Product Key | Name | Reward | Suggested R$ |
 | :--- | :--- | :--- | ---: |

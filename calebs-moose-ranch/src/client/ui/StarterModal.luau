@@ -4,9 +4,11 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
+local Icons = require(Shared:WaitForChild("Icons"))
 local MooseCatalog = require(Shared:WaitForChild("MooseCatalog"))
 local Types = require(Shared:WaitForChild("Types"))
 
+local MoosePortrait = require(script.Parent.MoosePortrait)
 local Theme = require(script.Parent.Theme)
 
 type UIDeps = Theme.UIDeps
@@ -23,14 +25,19 @@ function StarterModal.Init(deps: UIDeps)
 	initialized = true
 
 	local gui = Theme.CreateScreenGui("CalebStarterModal", 40)
-	local shell =
-		Theme.MakeModalShell(gui, "Welcome to Caleb's Moose Ranch!", Theme.ForestPine, nil, {
+	local shell = Theme.MakeModalShell(
+		gui,
+		Icons.YourTurn .. " " .. Icons.Moose .. Icons.Pet,
+		Theme.ForestPine,
+		nil,
+		{
 			Name = "StarterOverlay",
 			CloseOnBackdrop = false,
 			Size = UDim2.fromScale(0.9, 0.82),
 			MaxSize = Vector2.new(820, 510),
 			MinSize = Vector2.new(300, 360),
-		})
+		}
+	)
 
 	local bodyLayout = Instance.new("UIListLayout")
 	bodyLayout.FillDirection = Enum.FillDirection.Vertical
@@ -39,25 +46,12 @@ function StarterModal.Init(deps: UIDeps)
 	bodyLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	bodyLayout.Parent = shell.Body
 
-	local subtitle = Instance.new("TextLabel")
-	subtitle.Name = "Subtitle"
-	subtitle.BackgroundTransparency = 1
-	subtitle.Size = UDim2.new(1, 0, 0, 22)
-	subtitle.LayoutOrder = 1
-	subtitle.Font = Theme.FontBody
-	subtitle.Text =
-		"Choose your very first moose companion to begin your northern pinewoods adventure!"
-	subtitle.TextColor3 = Theme.MutedInk
-	subtitle.TextSize = 14
-	subtitle.TextWrapped = true
-	subtitle.Parent = shell.Body
-
 	-- Cards row (scrollable on tiny screens)
 	local cardsScroll = Instance.new("ScrollingFrame")
 	cardsScroll.Name = "PresetsRow"
 	cardsScroll.BackgroundTransparency = 1
 	cardsScroll.BorderSizePixel = 0
-	cardsScroll.Size = UDim2.new(1, 0, 1, -110)
+	cardsScroll.Size = UDim2.new(1, 0, 1, -84)
 	cardsScroll.CanvasSize = UDim2.fromScale(0, 0)
 	cardsScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	cardsScroll.ScrollBarThickness = 5
@@ -68,7 +62,7 @@ function StarterModal.Init(deps: UIDeps)
 
 	local grid = Instance.new("UIGridLayout")
 	grid.FillDirectionMaxCells = 3
-	grid.CellSize = UDim2.new(0.32, 0, 0, 265)
+	grid.CellSize = UDim2.new(0.32, 0, 0, 268)
 	grid.CellPadding = UDim2.new(0.02, 0, 0, 10)
 	grid.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	grid.SortOrder = Enum.SortOrder.LayoutOrder
@@ -97,12 +91,12 @@ function StarterModal.Init(deps: UIDeps)
 
 	local nameLbl = Instance.new("TextLabel")
 	nameLbl.BackgroundTransparency = 1
-	nameLbl.Size = UDim2.fromOffset(78, 36)
+	nameLbl.Size = UDim2.fromOffset(40, 36)
 	nameLbl.LayoutOrder = 1
 	nameLbl.Font = Theme.FontHeading
-	nameLbl.Text = "Name:"
+	nameLbl.Text = Icons.Name
 	nameLbl.TextColor3 = Theme.Ink
-	nameLbl.TextSize = 15
+	nameLbl.TextSize = 24
 	nameLbl.TextXAlignment = Enum.TextXAlignment.Right
 	nameLbl.Parent = footer
 
@@ -113,7 +107,7 @@ function StarterModal.Init(deps: UIDeps)
 	nameBox.Size = UDim2.new(0.42, 0, 0, 38)
 	nameBox.LayoutOrder = 2
 	nameBox.Font = Theme.FontBold
-	nameBox.PlaceholderText = "Name your moose..."
+	nameBox.PlaceholderText = ""
 	nameBox.PlaceholderColor3 = Theme.MutedInk
 	nameBox.Text = ""
 	nameBox.TextColor3 = Theme.Ink
@@ -135,12 +129,12 @@ function StarterModal.Init(deps: UIDeps)
 		end
 	end)
 
-	local confirmBtn = Theme.CreateButton(footer, "Welcome to Your Ranch!", {
+	local confirmBtn = Theme.CreateButton(footer, Icons.Yes, {
 		Name = "ConfirmStarterButton",
 		BackgroundColor3 = Theme.ForestPine,
-		Size = UDim2.fromOffset(220, 40),
+		Size = UDim2.fromOffset(150, 46),
 		CornerRadius = Theme.RadiusPill,
-		TextSize = 15,
+		TextSize = 30,
 		LayoutOrder = 3,
 	})
 
@@ -171,9 +165,6 @@ function StarterModal.Init(deps: UIDeps)
 	-- Build preset cards
 	for idx, preset in MooseCatalog.StarterPresets do
 		local breed = MooseCatalog.BreedsById[preset.BreedId]
-		local coat = MooseCatalog.CoatsById[preset.CoatId]
-		local antler = MooseCatalog.AntlerFinishesById[preset.AntlerId]
-		local marking = MooseCatalog.MarkingsById[preset.MarkingId]
 
 		local cardBtn = Instance.new("TextButton")
 		cardBtn.Name = "Preset_" .. preset.Id
@@ -195,23 +186,16 @@ function StarterModal.Init(deps: UIDeps)
 		cLayout.SortOrder = Enum.SortOrder.LayoutOrder
 		cLayout.Parent = cardBtn
 
-		local selectedBadge = Theme.CreateBadge(cardBtn, "Selected!", Theme.WarmGold, Theme.Ink, 0)
+		local selectedBadge = Theme.CreateBadge(cardBtn, Icons.Yes, Theme.WarmGold, Theme.Ink, 0)
 		selectedBadge.Visible = false
 
 		local swatchWrap = Instance.new("Frame")
 		swatchWrap.BackgroundTransparency = 1
-		swatchWrap.Size = UDim2.fromOffset(64, 64)
+		swatchWrap.Size = UDim2.fromOffset(124, 124)
 		swatchWrap.LayoutOrder = 1
 		swatchWrap.Parent = cardBtn
 
-		Theme.CreateSwatchPreview(
-			swatchWrap,
-			if coat then coat.Color else { 112, 74, 48 },
-			if antler then antler.Color else { 154, 124, 92 },
-			if marking and marking.Id ~= "solid" then marking.AccentColor else nil,
-			64,
-			false
-		)
+		MoosePortrait.Create(swatchWrap, preset, 124)
 
 		local presetName = Instance.new("TextLabel")
 		presetName.BackgroundTransparency = 1
@@ -223,31 +207,10 @@ function StarterModal.Init(deps: UIDeps)
 		presetName.TextSize = 18
 		presetName.Parent = cardBtn
 
-		local breedLbl = Instance.new("TextLabel")
-		breedLbl.BackgroundTransparency = 1
-		breedLbl.Size = UDim2.new(1, 0, 0, 16)
-		breedLbl.LayoutOrder = 3
-		breedLbl.Font = Theme.FontBold
-		breedLbl.Text = if breed then breed.Name else preset.BreedId
-		breedLbl.TextColor3 = Theme.HoneyWood
-		breedLbl.TextSize = 12
-		breedLbl.Parent = cardBtn
-
-		local descLbl = Instance.new("TextLabel")
-		descLbl.BackgroundTransparency = 1
-		descLbl.Size = UDim2.new(1, 0, 0, 34)
-		descLbl.LayoutOrder = 4
-		descLbl.Font = Theme.FontBody
-		descLbl.Text = preset.Description
-		descLbl.TextColor3 = Theme.MutedInk
-		descLbl.TextSize = 11
-		descLbl.TextWrapped = true
-		descLbl.Parent = cardBtn
-
 		if breed then
 			local statsWrap = Instance.new("Frame")
 			statsWrap.BackgroundTransparency = 1
-			statsWrap.Size = UDim2.new(1, 0, 0, 58)
+			statsWrap.Size = UDim2.new(1, 0, 0, 62)
 			statsWrap.LayoutOrder = 5
 			statsWrap.Parent = cardBtn
 
@@ -257,7 +220,7 @@ function StarterModal.Init(deps: UIDeps)
 			sLayout.Parent = statsWrap
 
 			local function addStatRow(
-				labelText: string,
+				icon: string,
 				value: number,
 				maxVal: number,
 				color: Color3,
@@ -265,17 +228,17 @@ function StarterModal.Init(deps: UIDeps)
 			)
 				local row = Instance.new("Frame")
 				row.BackgroundTransparency = 1
-				row.Size = UDim2.new(1, 0, 0, 15)
+				row.Size = UDim2.new(1, 0, 0, 18)
 				row.LayoutOrder = order
 				row.Parent = statsWrap
 
 				local lbl = Instance.new("TextLabel")
 				lbl.BackgroundTransparency = 1
-				lbl.Size = UDim2.fromOffset(50, 15)
+				lbl.Size = UDim2.fromOffset(28, 18)
 				lbl.Font = Theme.FontBold
-				lbl.Text = labelText
+				lbl.Text = icon
 				lbl.TextColor3 = Theme.MutedInk
-				lbl.TextSize = 10
+				lbl.TextSize = 17
 				lbl.TextXAlignment = Enum.TextXAlignment.Left
 				lbl.Parent = row
 
@@ -283,16 +246,16 @@ function StarterModal.Init(deps: UIDeps)
 				bWrap.BackgroundTransparency = 1
 				bWrap.AnchorPoint = Vector2.new(1, 0.5)
 				bWrap.Position = UDim2.fromScale(1, 0.5)
-				bWrap.Size = UDim2.new(1, -52, 0, 10)
+				bWrap.Size = UDim2.new(1, -32, 0, 12)
 				bWrap.Parent = row
 
-				local bar = Theme.CreateProgressBar(bWrap, color, 10, nil)
+				local bar = Theme.CreateProgressBar(bWrap, color, 12, nil)
 				bar.SetProgress(math.clamp(value / maxVal, 0, 1), nil, color)
 			end
 
-			addStatRow("Speed", breed.Stats.TopSpeed, 50, Theme.CreekBlue, 1)
-			addStatRow("Jump", breed.Stats.JumpPower, 65, Theme.BerryCoral, 2)
-			addStatRow("Stamina", breed.Stats.Stamina, 145, Theme.ForestPine, 3)
+			addStatRow(Icons.Speed, breed.Stats.TopSpeed, 50, Theme.CreekBlue, 1)
+			addStatRow(Icons.Jump, breed.Stats.JumpPower, 65, Theme.BerryCoral, 2)
+			addStatRow(Icons.Stamina, breed.Stats.Stamina, 145, Theme.ForestPine, 3)
 		end
 
 		cardBtn.MouseButton1Click:Connect(function()
@@ -313,10 +276,10 @@ function StarterModal.Init(deps: UIDeps)
 			local w = camera.ViewportSize.X
 			if w < 620 then
 				grid.FillDirectionMaxCells = 1
-				grid.CellSize = UDim2.new(0.96, 0, 0, 265)
+				grid.CellSize = UDim2.new(0.96, 0, 0, 268)
 			else
 				grid.FillDirectionMaxCells = 3
-				grid.CellSize = UDim2.new(0.32, 0, 0, 265)
+				grid.CellSize = UDim2.new(0.32, 0, 0, 268)
 			end
 		end
 		updateLayout()
@@ -338,7 +301,7 @@ function StarterModal.Init(deps: UIDeps)
 
 		submitting = true
 		Theme.SetButtonStyle(confirmBtn, Theme.ForestPine, Theme.White, false)
-		confirmBtn.Text = "Welcoming..."
+		confirmBtn.Text = Icons.Wait
 
 		if deps.Remotes.ClaimStarter then
 			deps.Remotes.ClaimStarter:FireServer({
@@ -351,7 +314,7 @@ function StarterModal.Init(deps: UIDeps)
 			if submitting then
 				submitting = false
 				Theme.SetButtonStyle(confirmBtn, Theme.ForestPine, Theme.White, true)
-				confirmBtn.Text = "Welcome to Your Ranch!"
+				confirmBtn.Text = Icons.Yes
 			end
 		end)
 	end)
@@ -372,7 +335,7 @@ function StarterModal.Init(deps: UIDeps)
 			shell.PlayOpenAnim()
 			submitting = false
 			Theme.SetButtonStyle(confirmBtn, Theme.ForestPine, Theme.White, true)
-			confirmBtn.Text = "Welcome to Your Ranch!"
+			confirmBtn.Text = Icons.Yes
 		elseif not shouldShow then
 			submitting = false
 		end

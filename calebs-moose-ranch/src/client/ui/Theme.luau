@@ -71,6 +71,11 @@ function Theme.RgbToColor3(rgb: { number }?): Color3
 	return Color3.fromRGB(rgb[1] or 200, rgb[2] or 200, rgb[3] or 200)
 end
 
+-- Pale version of an accent colour: dark and grey pictures stay visible on it
+function Theme.Tint(color: Color3): Color3
+	return color:Lerp(Theme.White, 0.62)
+end
+
 function Theme.AddCorner(parent: GuiObject, radiusPx: number?): UICorner
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius = UDim.new(0, radiusPx or Theme.RadiusMedium)
@@ -330,13 +335,13 @@ function Theme.CreateProgressBar(
 end
 
 function Theme.CreateCloseButton(parent: Instance, onClose: () -> ()): TextButton
-	local btn = Theme.CreateButton(parent, "X", {
+	local btn = Theme.CreateButton(parent, "❌", {
 		Name = "CloseButton",
-		BackgroundColor3 = Theme.BerryCoral,
-		TextColor3 = Theme.White,
-		Size = UDim2.fromOffset(32, 32),
+		BackgroundColor3 = Theme.Cream,
+		TextColor3 = Theme.Danger,
+		Size = UDim2.fromOffset(44, 44),
 		CornerRadius = Theme.RadiusPill,
-		TextSize = 15,
+		TextSize = 22,
 		StrokeColor = Theme.HoneyWoodDark,
 		StrokeThickness = 1.5,
 		StrokeTransparency = 0.5,
@@ -396,7 +401,7 @@ function Theme.MakeModalShell(
 	header.Name = "Header"
 	header.BackgroundColor3 = accentColor
 	header.BorderSizePixel = 0
-	header.Size = UDim2.new(1, 0, 0, opts.HeaderHeight or 52)
+	header.Size = UDim2.new(1, 0, 0, opts.HeaderHeight or 56)
 	header.ZIndex = 3
 	header.Parent = panel
 
@@ -416,11 +421,11 @@ function Theme.MakeModalShell(
 	titleLabel.BackgroundTransparency = 1
 	titleLabel.AnchorPoint = Vector2.new(0, 0.5)
 	titleLabel.Position = UDim2.new(0, 18, 0.5, -1)
-	titleLabel.Size = UDim2.new(1, -68, 1, -6)
+	titleLabel.Size = UDim2.new(1, -80, 1, -6)
 	titleLabel.Font = Theme.FontHeading
 	titleLabel.Text = title
 	titleLabel.TextColor3 = opts.TitleColor or Theme.White
-	titleLabel.TextSize = 22
+	titleLabel.TextSize = 30
 	titleLabel.TextXAlignment = Enum.TextXAlignment.Left
 	titleLabel.TextTruncate = Enum.TextTruncate.AtEnd
 	titleLabel.ZIndex = 4
@@ -441,8 +446,8 @@ function Theme.MakeModalShell(
 	local body = Instance.new("Frame")
 	body.Name = "Body"
 	body.BackgroundTransparency = 1
-	body.Position = UDim2.fromOffset(0, opts.HeaderHeight or 52)
-	body.Size = UDim2.new(1, 0, 1, -(opts.HeaderHeight or 52))
+	body.Position = UDim2.fromOffset(0, opts.HeaderHeight or 56)
+	body.Size = UDim2.new(1, 0, 1, -(opts.HeaderHeight or 56))
 	body.ZIndex = 3
 	body.Parent = panel
 	Theme.AddPadding(body, 12, 12, 14, 14)
@@ -476,71 +481,6 @@ function Theme.MakeModalShell(
 		SetTitle = setTitle,
 		PlayOpenAnim = playOpenAnim,
 	}
-end
-
-function Theme.CreateSwatchPreview(
-	parent: Instance,
-	coatRgb: { number },
-	antlerRgb: { number },
-	markingRgb: { number }?,
-	sizePx: number?,
-	isMagical: boolean?
-): Frame
-	local sz = sizePx or 48
-	local container = Instance.new("Frame")
-	container.Name = "SwatchPreview"
-	container.BackgroundColor3 = Theme.RgbToColor3(coatRgb)
-	container.BorderSizePixel = 0
-	container.Size = UDim2.fromOffset(sz, sz)
-	container.ClipsDescendants = true
-	container.Parent = parent
-
-	Theme.AddCorner(container, math.max(8, math.floor(sz * 0.24)))
-	Theme.AddStroke(
-		container,
-		if isMagical then Theme.AuroraTeal else Theme.HoneyWood,
-		if isMagical then 2.5 else 1.8,
-		0.25
-	)
-
-	-- Antler finish accent ribbon across right side
-	local antlerBand = Instance.new("Frame")
-	antlerBand.Name = "AntlerBand"
-	antlerBand.BackgroundColor3 = Theme.RgbToColor3(antlerRgb)
-	antlerBand.BorderSizePixel = 0
-	antlerBand.AnchorPoint = Vector2.new(1, 0)
-	antlerBand.Position = UDim2.fromScale(1, 0)
-	antlerBand.Size = UDim2.fromScale(0.46, 1)
-	antlerBand.Parent = container
-
-	-- Soft marking dot/blaze if present
-	if markingRgb then
-		local dot = Instance.new("Frame")
-		dot.Name = "MarkingDot"
-		dot.BackgroundColor3 = Theme.RgbToColor3(markingRgb)
-		dot.BorderSizePixel = 0
-		dot.AnchorPoint = Vector2.new(0, 1)
-		dot.Position = UDim2.new(0, math.floor(sz * 0.14), 1, -math.floor(sz * 0.14))
-		local d = math.max(8, math.floor(sz * 0.28))
-		dot.Size = UDim2.fromOffset(d, d)
-		dot.Parent = container
-		Theme.AddCorner(dot, Theme.RadiusPill)
-		Theme.AddStroke(dot, Theme.Ink, 1, 0.78)
-	end
-
-	-- Tiny subtle gloss dot
-	local shine = Instance.new("Frame")
-	shine.Name = "Shine"
-	shine.BackgroundColor3 = Theme.White
-	shine.BackgroundTransparency = 0.55
-	shine.BorderSizePixel = 0
-	shine.Position = UDim2.fromOffset(math.floor(sz * 0.14), math.floor(sz * 0.12))
-	local s = math.max(6, math.floor(sz * 0.2))
-	shine.Size = UDim2.fromOffset(s, math.max(4, math.floor(s * 0.6)))
-	shine.Parent = container
-	Theme.AddCorner(shine, Theme.RadiusPill)
-
-	return container
 end
 
 function Theme.ClearChildren(container: Instance)

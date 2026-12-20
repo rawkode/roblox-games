@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local Icons = require(ReplicatedStorage.Shared.Icons)
 local SchoolCircuitLogic = require(ReplicatedStorage.Shared.SchoolCircuitLogic)
 
 local WorldBuilder = {}
@@ -753,7 +754,7 @@ local function buildPlaza(worldFolder: Folder)
 		signBoard,
 		Enum.NormalId.Back,
 		"Label",
-		"Caleb's Moose Ranch",
+		Icons.Moose .. " Caleb's Moose Ranch " .. Icons.Moose,
 		COLORS.BarnDarkWood,
 		COLORS.Cream,
 		0
@@ -762,7 +763,7 @@ local function buildPlaza(worldFolder: Folder)
 		signBoard,
 		Enum.NormalId.Front,
 		"LabelBack",
-		"Caleb's Moose Ranch",
+		Icons.Moose .. " Caleb's Moose Ranch " .. Icons.Moose,
 		COLORS.BarnDarkWood,
 		COLORS.Cream,
 		0
@@ -924,7 +925,7 @@ local function buildAdoptionLodge(worldFolder: Folder)
 		sign,
 		Enum.NormalId.Front,
 		"Label",
-		"Moose Adoption Lodge",
+		Icons.Adopt,
 		COLORS.LodgeCedar,
 		COLORS.Cream,
 		0
@@ -982,7 +983,7 @@ local function buildAdoptionLodge(worldFolder: Folder)
 		COLORS.Cream,
 		Enum.Material.Wood
 	)
-	addPrompt(desk, "Adopt a Moose", "Moose Adoption Lodge", { OpenPanel = "Adoption" })
+	addPrompt(desk, Icons.Adopt, "", { OpenPanel = "Adoption" })
 
 	addWildflowerCluster(lodge, (baseCF * CFrame.new(-15, 0, -14.2)).Position, 5, 201)
 	addWildflowerCluster(lodge, (baseCF * CFrame.new(15, 0, -14.2)).Position, 5, 202)
@@ -1074,7 +1075,7 @@ local function buildGearShop(worldFolder: Folder)
 		sign,
 		Enum.NormalId.Front,
 		"Label",
-		"Gear & Feed Shop",
+		Icons.Feed .. " " .. Icons.Shop .. " " .. Icons.Gear,
 		COLORS.PineWallDark,
 		COLORS.Cream,
 		0
@@ -1099,7 +1100,7 @@ local function buildGearShop(worldFolder: Folder)
 		COLORS.Cream,
 		Enum.Material.Wood
 	)
-	addPrompt(counter, "Shop Gear & Treats", "Gear & Feed Shop", { OpenPanel = "GearShop" })
+	addPrompt(counter, Icons.Shop, "", { OpenPanel = "GearShop" })
 
 	-- Moose treat crates on counter (Apples, Wild Berries, Golden Maple)
 	local crateSpecs = {
@@ -1507,7 +1508,7 @@ local function buildArena(worldFolder: Folder)
 			letterBoard,
 			Enum.NormalId.Front,
 			"LabelFront",
-			marker.Letter,
+			Icons.Markers[marker.Letter],
 			COLORS.BarnDarkWood,
 			COLORS.Cream,
 			0
@@ -1516,7 +1517,7 @@ local function buildArena(worldFolder: Folder)
 			letterBoard,
 			Enum.NormalId.Back,
 			"LabelBack",
-			marker.Letter,
+			Icons.Markers[marker.Letter],
 			COLORS.BarnDarkWood,
 			COLORS.Cream,
 			0
@@ -1565,7 +1566,7 @@ local function buildArena(worldFolder: Folder)
 		boardPanel,
 		Enum.NormalId.Front,
 		"LabelFront",
-		"Trail School\nMemory Circuit",
+		Icons.Ride .. Icons.School,
 		COLORS.BarnDarkWood,
 		COLORS.Cream,
 		0
@@ -1574,12 +1575,12 @@ local function buildArena(worldFolder: Folder)
 		boardPanel,
 		Enum.NormalId.Back,
 		"LabelBack",
-		"Trail School\nMemory Circuit",
+		Icons.Ride .. Icons.School,
 		COLORS.BarnDarkWood,
 		COLORS.Cream,
 		0
 	)
-	addPrompt(boardPanel, "Trail School Test", "Trail Memory Circuit", {
+	addPrompt(boardPanel, Icons.Ride .. Icons.School, "", {
 		OpenPanel = "SchoolCircuit",
 		Action = "OpenPanel",
 		Panel = "SchoolCircuit",
@@ -1988,7 +1989,7 @@ local function buildPersonalPlot(plotsFolder: Folder, plotIndex: number, angleDe
 		plotSign,
 		Enum.NormalId.Front,
 		"Label",
-		"Available Ranch",
+		Icons.Home,
 		COLORS.BarnDarkWood,
 		COLORS.Cream,
 		0
@@ -2058,9 +2059,7 @@ local function buildPersonalPlot(plotsFolder: Folder, plotIndex: number, angleDe
 			nameplate,
 			Enum.NormalId.Front,
 			"Label",
-			if isLockedDefault
-				then "Stall " .. tostring(stallIndex) .. " (Locked)"
-				else "Stall " .. tostring(stallIndex) .. " (Empty)",
+			Icons.StallPlate(stallIndex, isLockedDefault),
 			COLORS.BarnDarkWood,
 			COLORS.Cream,
 			0
@@ -2089,7 +2088,7 @@ local function buildPersonalPlot(plotsFolder: Folder, plotIndex: number, angleDe
 		lockLabel.Size = UDim2.fromScale(1, 1)
 		lockLabel.BackgroundTransparency = 1
 		lockLabel.Font = Enum.Font.FredokaOne
-		lockLabel.Text = "LOCKED"
+		lockLabel.Text = Icons.Locked
 		lockLabel.TextColor3 = COLORS.Gold
 		lockLabel.TextScaled = true
 		lockLabel.Parent = lockGui
@@ -2182,7 +2181,7 @@ local function buildPersonalPlot(plotsFolder: Folder, plotIndex: number, angleDe
 		stinkSign.Name = "StinkSign"
 		stinkSign.Enabled = false
 		stinkSign.Adornee = muckCore
-		stinkSign.Size = UDim2.fromOffset(170, 34)
+		stinkSign.Size = UDim2.fromOffset(120, 54)
 		stinkSign.StudsOffset = Vector3.new(0, 2.2, 0)
 		stinkSign.AlwaysOnTop = true
 		stinkSign.MaxDistance = 42
@@ -2193,14 +2192,14 @@ local function buildPersonalPlot(plotsFolder: Folder, plotIndex: number, angleDe
 		stinkLabel.BackgroundTransparency = 1
 		stinkLabel.Size = UDim2.fromScale(1, 1)
 		stinkLabel.Font = Enum.Font.FredokaOne
-		stinkLabel.Text = "Ew! Stinky Stall!"
+		stinkLabel.Text = Icons.Muck .. Icons.Clean
 		stinkLabel.TextColor3 = Color3.fromRGB(202, 232, 92)
 		stinkLabel.TextStrokeColor3 = Color3.fromRGB(58, 42, 22)
 		stinkLabel.TextStrokeTransparency = 0.2
 		stinkLabel.TextScaled = true
 		stinkLabel.Parent = stinkSign
 
-		local muckPrompt = addPrompt(muckCore, "Muck Out! (Ew!)", "Stinky Moose Pile", {
+		local muckPrompt = addPrompt(muckCore, Icons.Clean, "", {
 			Action = "MuckStall",
 			StallIndex = stallIndex,
 		})
@@ -2310,7 +2309,7 @@ local function buildPersonalPlot(plotsFolder: Folder, plotIndex: number, angleDe
 		Enum.Material.Grass,
 		false
 	)
-	addPrompt(twigBin, "Get Free Willow Twigs", "Willow Twig Bin", { Action = "TwigBin" })
+	addPrompt(twigBin, Icons.Treats.willow_twigs, "", { Action = "TwigBin" })
 
 	-- MuckWheelbarrow + leaning shovel beside TwigBin
 	local barrowModel = Instance.new("Model")
@@ -2412,7 +2411,7 @@ local function buildPersonalPlot(plotsFolder: Folder, plotIndex: number, angleDe
 		false
 	).Transparency =
 		0.25
-	addPrompt(waterTrough, "Water Moose", "Creek Water Trough", { Action = "WaterTrough" })
+	addPrompt(waterTrough, Icons.Water, "", { Action = "WaterTrough" })
 
 	-- RanchBoard (standing notice board front-right next to walkway)
 	local boardCF = baseCF * CFrame.new(10.5, 0, -23.5)
@@ -2444,7 +2443,7 @@ local function buildPersonalPlot(plotsFolder: Folder, plotIndex: number, angleDe
 		ranchBoard,
 		Enum.NormalId.Front,
 		"Label",
-		"Manage\nRanch",
+		Icons.Moose .. Icons.Stall,
 		COLORS.BarnDarkWood,
 		COLORS.Cream,
 		0
@@ -2457,7 +2456,7 @@ local function buildPersonalPlot(plotsFolder: Folder, plotIndex: number, angleDe
 		COLORS.RoofShingle,
 		Enum.Material.Slate
 	)
-	addPrompt(ranchBoard, "Manage Ranch", "Ranch Board", { OpenPanel = "Ranch" })
+	addPrompt(ranchBoard, Icons.Moose .. Icons.Stall, "", { OpenPanel = "Ranch" })
 
 	addLantern(plot, "PlotLanternL", (baseCF * CFrame.new(-8.6, 0, -16.2)).Position, true)
 	addLantern(plot, "PlotLanternR", (baseCF * CFrame.new(8.6, 0, -16.2)).Position, true)

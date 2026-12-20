@@ -4,6 +4,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
+local Icons = require(ReplicatedStorage.Shared.Icons)
 local RateLimiter = require(ReplicatedStorage.Shared.RateLimiter)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 
@@ -263,13 +264,13 @@ local function handleMountMoose(player: Player, payload: any)
 	local data = dataServiceRef.GetData(player)
 	local moose = mooseServiceRef.GetMooseData(player, mooseId)
 	if not data or not moose then
-		dataServiceRef.Notify(player, "You can only ride your own moose!", "warning")
+		dataServiceRef.Notify(player, "You can only ride your own moose!", "warning", Icons.No)
 		return
 	end
 
 	local model = mooseServiceRef.GetMooseModel(mooseId)
 	if not model or not model.PrimaryPart then
-		dataServiceRef.Notify(player, "That moose isn't spawned right now.", "error")
+		dataServiceRef.Notify(player, "That moose isn't spawned right now.", "error", Icons.Whistle)
 		return
 	end
 
@@ -283,14 +284,15 @@ local function handleMountMoose(player: Player, payload: any)
 		dataServiceRef.Notify(
 			player,
 			"Walk a little closer to mount " .. moose.Name .. "!",
-			"warning"
+			"warning",
+			Icons.ComeCloser
 		)
 		return
 	end
 
 	local existingRider = riderByMoose[mooseId]
 	if existingRider and existingRider ~= player.UserId then
-		dataServiceRef.Notify(player, moose.Name .. " already has a rider.", "warning")
+		dataServiceRef.Notify(player, moose.Name .. " already has a rider.", "warning", Icons.Ride)
 		return
 	end
 
@@ -363,12 +365,12 @@ end
 
 local function handleWhistleMoose(player: Player, payload: any)
 	if not limiter:Check(player.UserId, "WhistleMoose", 1, 2) then
-		dataServiceRef.Notify(player, "Give your moose a second!", "info")
+		dataServiceRef.Notify(player, "Give your moose a second!", "info", Icons.Wait)
 		return
 	end
 	local data = dataServiceRef.GetData(player)
 	if not data or #data.Moose == 0 then
-		dataServiceRef.Notify(player, "Claim your starter moose first!", "warning")
+		dataServiceRef.Notify(player, "Claim your starter moose first!", "warning", Icons.Moose)
 		return
 	end
 
@@ -396,13 +398,15 @@ local function handleWhistleMoose(player: Player, payload: any)
 			dataServiceRef.Notify(
 				player,
 				"You're already riding " .. targetMoose.Name .. "!",
-				"info"
+				"info",
+				Icons.Ride
 			)
 		else
 			dataServiceRef.Notify(
 				player,
 				targetMoose.Name .. " is currently being ridden.",
-				"warning"
+				"warning",
+				Icons.Ride
 			)
 		end
 		return
@@ -416,7 +420,8 @@ local function handleWhistleMoose(player: Player, payload: any)
 		dataServiceRef.Notify(
 			player,
 			targetMoose.Name .. " is already walking right beside you!",
-			"info"
+			"info",
+			Icons.Moose
 		)
 		return
 	end
@@ -474,7 +479,12 @@ local function handleWhistleMoose(player: Player, payload: any)
 		})
 	end
 
-	dataServiceRef.Notify(player, targetMoose.Name .. " trotted right over!", "success")
+	dataServiceRef.Notify(
+		player,
+		targetMoose.Name .. " trotted right over!",
+		"success",
+		Icons.Moose
+	)
 	dataServiceRef.SyncClient(player)
 end
 
@@ -515,7 +525,7 @@ local function handleTeleportHome(player: Player)
 			if vel and vel:IsA("LinearVelocity") then
 				vel.PlaneVelocity = Vector2.zero
 			end
-			dataServiceRef.Notify(player, "Welcome back to your ranch!", "success")
+			dataServiceRef.Notify(player, "Welcome back to your ranch!", "success", Icons.Home)
 			return
 		end
 	end
@@ -527,7 +537,7 @@ local function handleTeleportHome(player: Player)
 		if mooseServiceRef and mooseServiceRef.MoveLedMooseNear then
 			mooseServiceRef.MoveLedMooseNear(player, homeCF)
 		end
-		dataServiceRef.Notify(player, "Welcome back to your ranch!", "success")
+		dataServiceRef.Notify(player, "Welcome back to your ranch!", "success", Icons.Home)
 	end
 end
 

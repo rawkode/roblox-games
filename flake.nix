@@ -151,6 +151,7 @@
               cd "$project_dir"
               lune run tests/run.luau
               lune run tests/regression.luau
+              if [ -f tests/ui.luau ]; then lune run tests/ui.luau; fi
             '';
           };
 
@@ -197,6 +198,7 @@
               lune run tests/run.luau
               echo "==> [${displayName}] Running concurrency & persistence regression suite (Lune)"
               lune run tests/regression.luau
+              if [ -f tests/ui.luau ]; then lune run tests/ui.luau; fi
               echo "==> [${displayName}] Building place file (Rojo)"
               rojo build default.project.json -o ${dirName}.rbxl
               echo "All checks passed! Built: $project_dir/${dirName}.rbxl"
@@ -526,6 +528,7 @@
                 cd ./project
                 lune run tests/run.luau
                 lune run tests/regression.luau
+                if [ -f tests/ui.luau ]; then lune run tests/ui.luau; fi
                 touch "$out"
               '';
         in
