@@ -1271,6 +1271,222 @@ expect("Pegasus includes LeftWingJoint and RightWingJoint", pegasusHasWingJoints
 expect("All core anatomy, tack, and halter parts exist", missingCoreCount, 0)
 expect("ApplyTack and ApplyCareVisuals succeed on redesigned horses", applyOk, true)
 
+-- 13. Sculpted 3D Horse Mesh Library (geometry, winding, manifold, bake-then-destroy & mesh rig)
+local horseMeshLib = loadModule(sharedNodes.HorseMeshLibrary)
+local invalidMeshCount = 0
+local nonPositiveVolCount = 0
+local nonManifoldCount = 0
+
+for _, meshName in horseMeshLib.MeshNames do
+	local data = horseMeshLib.BuildMeshData(meshName)
+	local okMesh, _, vol = horseMeshLib.ValidateMeshData(data)
+	if not okMesh then
+		invalidMeshCount += 1
+	end
+	if vol <= 0 then
+		nonPositiveVolCount += 1
+	end
+	local edgeCount: { [string]: number } = {}
+	for _, tri in data.Triangles do
+		local a, b, c = tri[1], tri[2], tri[3]
+		local e1 = a .. "->" .. b
+		local e2 = b .. "->" .. c
+		local e3 = c .. "->" .. a
+		edgeCount[e1] = (edgeCount[e1] or 0) + 1
+		edgeCount[e2] = (edgeCount[e2] or 0) + 1
+		edgeCount[e3] = (edgeCount[e3] or 0) + 1
+	end
+	for _, tri in data.Triangles do
+		local a, b, c = tri[1], tri[2], tri[3]
+		local edges = {
+			{ a .. "->" .. b, b .. "->" .. a },
+			{ b .. "->" .. c, c .. "->" .. b },
+			{ c .. "->" .. a, a .. "->" .. c },
+		}
+		for _, pair in edges do
+			if edgeCount[pair[1]] ~= 1 or edgeCount[pair[2]] ~= 1 then
+				nonManifoldCount += 1
+			end
+		end
+	end
+end
+
+expect("All 16 sculpted meshes pass ValidateMeshData", invalidMeshCount, 0)
+expect("All 16 sculpted meshes have positive signed volume (outward CCW)", nonPositiveVolCount, 0)
+expect("All 16 sculpted meshes are closed oriented manifolds", nonManifoldCount, 0)
+
+-- Test bake-then-destroy runtime pipeline (zero leaked EditableMesh budget)
+local createdEm = 0
+local destroyedEm = 0
+local liveEm = 0
+local maxLiveEm = 0
+local bakedCalls = 0
+local meshPartsCreated = 0
+
+local mockContent = {
+	fromObject = function(obj: any)
+		return { Kind = "object", Ref = obj }
+	end,
+}
+
+local mockAssetService = {
+	CreateEditableMesh = function()
+		createdEm += 1
+		liveEm += 1
+		if liveEm > maxLiveEm then
+			maxLiveEm = liveEm
+		end
+		local nextVert = 0
+		local nextNorm = 0
+		local nextFace = 0
+		local alive = true
+		return {
+			AddVertex = function()
+				nextVert += 1
+				return nextVert
+			end,
+			AddNormal = function()
+				nextNorm += 1
+				return nextNorm
+			end,
+			AddTriangle = function()
+				nextFace += 1
+				return nextFace
+			end,
+			SetFaceNormals = function() end,
+			RemoveUnused = function() end,
+			Destroy = function()
+				if alive then
+					alive = false
+					destroyedEm += 1
+					liveEm -= 1
+				end
+			end,
+		}
+	end,
+	CreateDataModelContentAsync = function(_self: any, contentObj: any)
+		bakedCalls += 1
+		return { Kind = "baked", Source = contentObj }
+	end,
+	CreateMeshPartAsync = function(_self: any, _content: any, _opts: any)
+		meshPartsCreated += 1
+		return roblox.Instance.new("MeshPart")
+	end,
+}
+
+horseMeshLib.ResetForTests()
+horseMeshLib.SetRuntimeOverridesForTests(mockAssetService, mockContent)
+local preloadedOk = horseMeshLib.Preload()
+
+expect("HorseMeshLibrary.Preload succeeds with AssetService bake API", preloadedOk, true)
+expect(
+	"HorseMeshLibrary creates one EditableMesh per sculpted shape",
+	createdEm,
+	#horseMeshLib.MeshNames
+)
+expect(
+	"HorseMeshLibrary bakes static DataModel content for every mesh",
+	bakedCalls,
+	#horseMeshLib.MeshNames
+)
+expect("HorseMeshLibrary destroys every EditableMesh after baking", destroyedEm, createdEm)
+expect("HorseMeshLibrary holds at most 1 EditableMesh alive at once", maxLiveEm, 1)
+expect(
+	"HorseMeshLibrary caches one MeshPart template per shape",
+	meshPartsCreated,
+	#horseMeshLib.MeshNames
+)
+
+-- Verify all 6 test breeds build properly in smooth MeshPart mode
+local meshModeMissingJoints = 0
+local meshModeMissingCore = 0
+local meshModeSpecialMeshes = 0
+local meshModeTorsoIsMesh = true
+local meshModeHoofGroundErrors = 0
+local meshModeApplyOk = true
+
+for _, spec in geoTestSpecs do
+	local rec = economyLogic.CreateHorseRecord(
+		spec.Id .. "_mesh",
+		"MeshTestHorse",
+		spec.Breed,
+		spec.Coat,
+		spec.Marking,
+		spec.Mane,
+		1
+	)
+	local model = hbForGeo.BuildHorse(rec, 88, roblox.CFrame.new(0, 0, 0))
+	local torsoCheck = model:FindFirstChild("Torso")
+	if not (torsoCheck and torsoCheck:IsA("MeshPart")) then
+		meshModeTorsoIsMesh = false
+	end
+	for _, desc in model:GetDescendants() do
+		if desc:IsA("SpecialMesh") then
+			meshModeSpecialMeshes += 1
+		end
+	end
+	for _, jointName in requiredBaseJoints do
+		local j = model:FindFirstChild(jointName, true)
+		if not j or not j:IsA("Motor6D") then
+			meshModeMissingJoints += 1
+		end
+	end
+	for _, partName in requiredCoreParts do
+		if not model:FindFirstChild(partName, true) then
+			meshModeMissingCore += 1
+		end
+	end
+	local flHoof = model:FindFirstChild("FL_Hoof", true)
+	if not flHoof or math.abs((flHoof.CFrame.Y - flHoof.Size.Y * 0.5)) > 0.01 then
+		meshModeHoofGroundErrors += 1
+	end
+	local okTack = pcall(hbForGeo.ApplyTack, model, rec.Tack)
+	local okCare = pcall(hbForGeo.ApplyCareVisuals, model, rec.Stats)
+	if not okTack or not okCare then
+		meshModeApplyOk = false
+	end
+end
+
+expect("Smooth-mesh horses use MeshPart Torso", meshModeTorsoIsMesh, true)
+expect("Smooth-mesh horses contain zero SpecialMeshes", meshModeSpecialMeshes, 0)
+expect("Smooth-mesh horses keep all 14 base Motor6D joints", meshModeMissingJoints, 0)
+expect("Smooth-mesh horses keep all core anatomy and tack parts", meshModeMissingCore, 0)
+expect("Smooth-mesh horses place hooves flush at ground Y=0", meshModeHoofGroundErrors, 0)
+expect("ApplyTack and ApplyCareVisuals succeed in smooth-mesh mode", meshModeApplyOk, true)
+
+-- Verify graceful fallback when Mesh APIs are unavailable
+horseMeshLib.ResetForTests()
+horseMeshLib.SetRuntimeOverridesForTests({
+	CreateEditableMesh = function()
+		error("Allow Mesh / Image APIs disabled")
+	end,
+	CreateMeshPartAsync = function()
+		error("Allow Mesh / Image APIs disabled")
+	end,
+}, mockContent)
+expect(
+	"HorseMeshLibrary falls back cleanly when Mesh APIs are disabled",
+	horseMeshLib.Preload(),
+	false
+)
+local fallbackRec = economyLogic.CreateHorseRecord(
+	"fallback_h1",
+	"FallbackPony",
+	"shetland_pony",
+	"chestnut",
+	"white_socks",
+	"pastel_rainbow",
+	1
+)
+local fallbackModel = hbForGeo.BuildHorse(fallbackRec, 88, roblox.CFrame.new(0, 0, 0))
+local fbHoof = fallbackModel:FindFirstChild("FL_Hoof", true)
+expect(
+	"Fallback horse places hooves flush at ground Y=0",
+	fbHoof ~= nil and math.abs(fbHoof.CFrame.Y - fbHoof.Size.X * 0.5) < 0.01,
+	true
+)
+horseMeshLib.ResetForTests()
+
 print(
 	string.format("Regression checks complete: %d passed, %d failed", checks - failures, failures)
 )

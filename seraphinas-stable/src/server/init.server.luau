@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
+local HorseMeshLibrary = require(ReplicatedStorage.Shared.HorseMeshLibrary)
 
 local CareService = require(script.CareService)
 local DataService = require(script.DataService)
@@ -16,10 +17,11 @@ local RidingService = require(script.RidingService)
 local SchoolCircuitService = require(script.SchoolCircuitService)
 local WorldBuilder = require(script.WorldBuilder)
 
--- 1. Create Remotes, World, and Plots
+-- 1. Create Remotes, World, Plots, and bake sculpted 3D horse mesh templates
 local remotes = Remotes.InitServer()
 WorldBuilder.BuildWorld()
 PlotService.Init()
+HorseMeshLibrary.Preload()
 
 -- 2. Initialize Services (callbacks break circular dependencies cleanly)
 DataService.Init(remotes, function(player: Player): number?
