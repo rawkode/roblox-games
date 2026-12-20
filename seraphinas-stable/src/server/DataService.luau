@@ -22,10 +22,14 @@ export type SaveOptions = {
 }
 
 type SessionMeta = {
+	SessionId: number,
 	LoadSucceeded: boolean,
 	ReadOnly: boolean,
-	Dirty: boolean,
+	Revision: number,
+	SavedRevision: number,
 	HasLock: boolean,
+	Saving: boolean,
+	Closing: boolean,
 }
 
 local MAX_RETRIES = 4
@@ -33,6 +37,7 @@ local BASE_RETRY_DELAY = 0.5
 local SHUTDOWN_TIMEOUT = 25
 local STUDIO_SHUTDOWN_TIMEOUT = 2
 local MIN_AUTOSAVE_BUDGET = 5
+local CLOSING_WAIT_TIMEOUT = 4
 
 local SERVER_SESSION_ID = if game.JobId ~= ""
 	then game.JobId
@@ -48,10 +53,14 @@ local dataStore: DataStore? = nil
 local dataStoreAvailable = true
 local warnedFallback = false
 
+local nextSessionId = 0
 local sessionData: { [number]: PlayerData } = {}
 local sessionMeta: { [number]: SessionMeta } = {}
-local savingLocks: { [number]: boolean } = {}
 local initialized = false
+
+local function isDirty(meta: SessionMeta): boolean
+	return meta.Revision > meta.SavedRevision
+end
 
 local function warnFallbackOnce(reason: string)
 	if not warnedFallback then
@@ -174,19 +183,29 @@ local function loadAndLockWithRetry(userId: number): (string, any)
 	return lastStatus, nil
 end
 
-local function saveWithRetry(userId: number, payload: PlayerData, releaseLock: boolean): boolean
+-- Returns: (saved, savedRevision, rejectedByLock)
+local function saveWithRetry(
+	userId: number,
+	payload: PlayerData,
+	meta: SessionMeta,
+	releaseLock: boolean
+): (boolean, number, boolean)
 	local store = acquireDataStore()
 	if not store then
-		return false
+		return false, 0, false
 	end
 
 	local key = getDataKey(userId)
 	for attempt = 1, MAX_RETRIES do
 		local wrote = false
 		local rejectedByLock = false
+		local capturedRevision = 0
 
 		local ok, err = pcall(function()
 			store:UpdateAsync(key, function(raw: any)
+				-- Capture revision right before encoding so any mutation made after this point
+				-- (even before UpdateAsync returns) keeps the session dirty.
+				capturedRevision = meta.Revision
 				local allowed, envelope = SessionDataLogic.TransformSave(
 					raw,
 					payload,
@@ -205,22 +224,24 @@ local function saveWithRetry(userId: number, payload: PlayerData, releaseLock: b
 
 		if ok then
 			if rejectedByLock then
+				meta.HasLock = false
+				meta.ReadOnly = true
 				warn(
 					string.format(
-						"[Seraphina's Stable] Save aborted for UserId %d: session lock is held by another active server.",
+						"[Seraphina's Stable] Save aborted for UserId %d: session lock no longer owned by this server.",
 						userId
 					)
 				)
-				return false
+				return false, 0, true
 			end
-			return wrote
+			return wrote, capturedRevision, false
 		end
 
 		local errStr = tostring(err)
 		if isApiDisabledError(errStr) then
 			dataStoreAvailable = false
 			warnFallbackOnce(errStr)
-			return false
+			return false, 0, false
 		end
 
 		if attempt < MAX_RETRIES then
@@ -236,7 +257,7 @@ local function saveWithRetry(userId: number, payload: PlayerData, releaseLock: b
 		end
 	end
 
-	return false
+	return false, 0, false
 end
 
 local function releaseLockOnlyWithRetry(userId: number): boolean
@@ -277,6 +298,102 @@ local function releaseLockOnlyWithRetry(userId: number): boolean
 	return false
 end
 
+local function saveSession(
+	userId: number,
+	data: PlayerData,
+	meta: SessionMeta,
+	options: SaveOptions?
+): boolean
+	if meta.ReadOnly then
+		return false
+	end
+
+	local force = options ~= nil and options.Force == true
+	local releaseLock = options ~= nil and options.ReleaseLock == true
+
+	if not dataStoreAvailable then
+		if releaseLock then
+			meta.HasLock = false
+		end
+		return false
+	end
+
+	-- Skip clean saves unless explicitly forced or releasing lock
+	if not force and not releaseLock and not isDirty(meta) then
+		return true
+	end
+
+	-- If leaving with clean data and an active lock, release the lock without rewriting data
+	if releaseLock and not force and not isDirty(meta) then
+		if not meta.HasLock then
+			return true
+		end
+		if meta.Saving then
+			return false
+		end
+		meta.Saving = true
+		local released = releaseLockOnlyWithRetry(userId)
+		if released then
+			meta.HasLock = false
+		end
+		meta.Saving = false
+		return released
+	end
+
+	-- Respect UpdateAsync request budget during periodic autosaves
+	if not releaseLock and not force then
+		local budget = getUpdateBudget()
+		if budget < MIN_AUTOSAVE_BUDGET then
+			warn(
+				string.format(
+					"[Seraphina's Stable] Skipping autosave for UserId %d (UpdateAsync budget=%d).",
+					userId,
+					budget
+				)
+			)
+			return false
+		end
+	end
+
+	if meta.Saving then
+		return false
+	end
+	meta.Saving = true
+
+	data.LastSavedAt = os.time()
+	local saved, savedRevision = saveWithRetry(userId, data, meta, releaseLock)
+	if saved then
+		if savedRevision > meta.SavedRevision then
+			meta.SavedRevision = savedRevision
+		end
+		if releaseLock then
+			meta.HasLock = false
+		end
+	end
+
+	meta.Saving = false
+	return saved
+end
+
+local function newSessionMeta(
+	loadSucceeded: boolean,
+	readOnly: boolean,
+	initialDirty: boolean,
+	hasLock: boolean
+): SessionMeta
+	nextSessionId += 1
+	return {
+		SessionId = nextSessionId,
+		LoadSucceeded = loadSucceeded,
+		ReadOnly = readOnly,
+		Revision = if initialDirty then 1 else 0,
+		SavedRevision = 0,
+		HasLock = hasLock,
+		Saving = false,
+		Closing = false,
+	}
+end
+
 function DataService.SetContextGetters(
 	plotIndexGetter: ((player: Player) -> number?)?,
 	mountedHorseIdGetter: ((player: Player) -> string?)?
@@ -312,7 +429,13 @@ function DataService.Init(
 			task.wait(Config.AUTOSAVE_INTERVAL)
 			for _, player in Players:GetPlayers() do
 				local meta = sessionMeta[player.UserId]
-				if sessionData[player.UserId] and meta and meta.Dirty and not meta.ReadOnly then
+				if
+					sessionData[player.UserId]
+					and meta
+					and isDirty(meta)
+					and not meta.ReadOnly
+					and not meta.Closing
+				then
 					task.spawn(DataService.SavePlayer, player, {
 						Force = false,
 						ReleaseLock = false,
@@ -328,7 +451,7 @@ function DataService.Init(
 		local remaining = 0
 		for _, player in onlinePlayers do
 			local meta = sessionMeta[player.UserId]
-			if sessionData[player.UserId] and meta and not meta.ReadOnly then
+			if sessionData[player.UserId] and meta and not meta.ReadOnly and not meta.Closing then
 				remaining += 1
 				task.spawn(function()
 					DataService.SavePlayer(player, {
@@ -350,9 +473,17 @@ end
 
 function DataService.LoadPlayer(player: Player): (PlayerData?, boolean)
 	local userId = player.UserId
+
+	-- If a previous session for this player is still finishing its leave save, wait for it
+	-- so we never race against or get erased by its cleanup.
+	local waitDeadline = os.clock() + CLOSING_WAIT_TIMEOUT
+	while sessionMeta[userId] and sessionMeta[userId].Closing and os.clock() < waitDeadline do
+		task.wait(0.05)
+	end
+
 	local existing = sessionData[userId]
 	local existingMeta = sessionMeta[userId]
-	if existing and existingMeta then
+	if existing and existingMeta and not existingMeta.Closing then
 		return existing, not existingMeta.ReadOnly
 	end
 
@@ -361,34 +492,19 @@ function DataService.LoadPlayer(player: Player): (PlayerData?, boolean)
 	if status == "acquired" then
 		local sanitized = EconomyLogic.SanitizePlayerData(rawData, os.time())
 		sessionData[userId] = sanitized
-		sessionMeta[userId] = {
-			LoadSucceeded = true,
-			ReadOnly = false,
-			Dirty = rawData == nil,
-			HasLock = true,
-		}
+		sessionMeta[userId] = newSessionMeta(true, false, rawData == nil, true)
 		return sanitized, true
 	end
 
 	if status == "api_disabled" then
 		local sanitized = EconomyLogic.SanitizePlayerData(nil, os.time())
 		sessionData[userId] = sanitized
-		sessionMeta[userId] = {
-			LoadSucceeded = true,
-			ReadOnly = false,
-			Dirty = false,
-			HasLock = false,
-		}
+		sessionMeta[userId] = newSessionMeta(true, false, false, false)
 		return sanitized, true
 	end
 
 	-- Transient error or active lock held by another server: NEVER allow overwriting real data!
-	sessionMeta[userId] = {
-		LoadSucceeded = false,
-		ReadOnly = true,
-		Dirty = false,
-		HasLock = false,
-	}
+	sessionMeta[userId] = newSessionMeta(false, true, false, false)
 
 	if RunService:IsStudio() then
 		warnFallbackOnce("Studio read-only fallback after status=" .. status)
@@ -408,13 +524,17 @@ function DataService.LoadPlayer(player: Player): (PlayerData?, boolean)
 end
 
 function DataService.GetData(player: Player): PlayerData?
+	local meta = sessionMeta[player.UserId]
+	if meta and meta.Closing then
+		return nil
+	end
 	return sessionData[player.UserId]
 end
 
 function DataService.MarkDirty(player: Player)
 	local meta = sessionMeta[player.UserId]
 	if meta and not meta.ReadOnly then
-		meta.Dirty = true
+		meta.Revision += 1
 	end
 end
 
@@ -422,102 +542,63 @@ function DataService.SavePlayer(player: Player, options: SaveOptions?): boolean
 	local userId = player.UserId
 	local data = sessionData[userId]
 	local meta = sessionMeta[userId]
-	if not data or not meta or meta.ReadOnly then
+	if not data or not meta then
 		return false
 	end
-
-	local force = options ~= nil and options.Force == true
-	local releaseLock = options ~= nil and options.ReleaseLock == true
-
-	if not dataStoreAvailable then
-		if releaseLock then
-			meta.HasLock = false
-		end
-		return false
-	end
-
-	-- Skip clean saves unless explicitly forced or releasing lock
-	if not force and not releaseLock and not meta.Dirty then
-		return true
-	end
-
-	-- If leaving with clean data and an active lock, release the lock without rewriting data
-	if releaseLock and not force and not meta.Dirty then
-		if not meta.HasLock then
-			return true
-		end
-		if savingLocks[userId] then
-			return false
-		end
-		savingLocks[userId] = true
-		local released = releaseLockOnlyWithRetry(userId)
-		if released then
-			meta.HasLock = false
-		end
-		savingLocks[userId] = nil
-		return released
-	end
-
-	-- Respect UpdateAsync request budget during periodic autosaves
-	if not releaseLock and not force then
-		local budget = getUpdateBudget()
-		if budget < MIN_AUTOSAVE_BUDGET then
-			warn(
-				string.format(
-					"[Seraphina's Stable] Skipping autosave for UserId %d (UpdateAsync budget=%d).",
-					userId,
-					budget
-				)
-			)
-			return false
-		end
-	end
-
-	if savingLocks[userId] then
-		return false
-	end
-	savingLocks[userId] = true
-
-	data.LastSavedAt = os.time()
-	local saved = saveWithRetry(userId, data, releaseLock)
-	if saved then
-		meta.Dirty = false
-		if releaseLock then
-			meta.HasLock = false
-		end
-	end
-
-	savingLocks[userId] = nil
-	return saved
+	return saveSession(userId, data, meta, options)
 end
 
 function DataService.ReleaseWithoutSaving(player: Player)
 	local userId = player.UserId
 	local meta = sessionMeta[userId]
-	if meta and meta.HasLock and dataStoreAvailable then
-		releaseLockOnlyWithRetry(userId)
+	if not meta then
+		return
 	end
-	sessionData[userId] = nil
-	sessionMeta[userId] = nil
-	savingLocks[userId] = nil
+
+	meta.Closing = true
+	local waitDeadline = os.clock() + 3
+	while meta.Saving and os.clock() < waitDeadline do
+		task.wait(0.05)
+	end
+
+	if meta.HasLock and dataStoreAvailable then
+		if releaseLockOnlyWithRetry(userId) then
+			meta.HasLock = false
+		end
+	end
+
+	if sessionMeta[userId] == meta then
+		sessionData[userId] = nil
+		sessionMeta[userId] = nil
+	end
 end
 
 function DataService.RemovePlayer(player: Player)
 	local userId = player.UserId
+	local data = sessionData[userId]
 	local meta = sessionMeta[userId]
-	if sessionData[userId] and meta and not meta.ReadOnly then
+	if not meta or meta.Closing then
+		return
+	end
+
+	meta.Closing = true
+
+	if data and not meta.ReadOnly then
 		local waitDeadline = os.clock() + 3
-		while savingLocks[userId] and os.clock() < waitDeadline do
+		while meta.Saving and os.clock() < waitDeadline do
 			task.wait(0.05)
 		end
-		DataService.SavePlayer(player, {
+		saveSession(userId, data, meta, {
 			Force = false,
 			ReleaseLock = true,
 		})
 	end
-	sessionData[userId] = nil
-	sessionMeta[userId] = nil
-	savingLocks[userId] = nil
+
+	-- Only clear session maps if no newer reconnect session replaced this one
+	if sessionMeta[userId] == meta then
+		sessionData[userId] = nil
+		sessionMeta[userId] = nil
+	end
 end
 
 function DataService.SyncClient(player: Player, extra: { [string]: any }?)
@@ -525,8 +606,9 @@ function DataService.SyncClient(player: Player, extra: { [string]: any }?)
 	if not remotes then
 		return
 	end
+	local meta = sessionMeta[player.UserId]
 	local data = sessionData[player.UserId]
-	if not data then
+	if not data or (meta and meta.Closing) then
 		return
 	end
 
