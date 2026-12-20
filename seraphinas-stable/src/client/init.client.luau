@@ -121,3 +121,5 @@ StateController.OnOpenUI(function(panelName: string)
 	end
 	openPanel(panelName)
 end)
+
+StateController.NotifyReady()

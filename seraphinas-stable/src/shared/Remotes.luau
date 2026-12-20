@@ -10,6 +10,7 @@ local REMOTE_NAMES = {
 	"OpenUI",
 
 	-- Client -> Server
+	"ClientReady",
 	"ClaimStarter",
 	"PerformCare",
 	"AdoptHorse",
@@ -33,6 +34,7 @@ export type RemoteMap = {
 	Notification: RemoteEvent,
 	OpenUI: RemoteEvent,
 
+	ClientReady: RemoteEvent,
 	ClaimStarter: RemoteEvent,
 	PerformCare: RemoteEvent,
 	AdoptHorse: RemoteEvent,

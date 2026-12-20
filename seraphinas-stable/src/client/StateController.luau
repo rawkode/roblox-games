@@ -23,6 +23,8 @@ type OpenUIListener = (string) -> ()
 local StateController = {}
 
 local initialized = false
+local remotesRef: RemoteMap? = nil
+local readySent = false
 local currentData: PlayerData? = nil
 local currentPlotIndex: number? = nil
 local currentMountedHorseId: string? = nil
@@ -108,6 +110,7 @@ local function reconcileSelectedHorse()
 end
 
 function StateController.Init(remotes: RemoteMap)
+	remotesRef = remotes
 	if initialized then
 		return
 	end
@@ -147,6 +150,26 @@ function StateController.Init(remotes: RemoteMap)
 			fireOpenUI(payload)
 		elseif typeof(payload) == "table" and typeof(payload.Panel) == "string" then
 			fireOpenUI(payload.Panel)
+		end
+	end)
+end
+
+function StateController.NotifyReady()
+	if readySent or not remotesRef then
+		return
+	end
+	readySent = true
+
+	local remotes = remotesRef
+	remotes.ClientReady:FireServer()
+
+	task.spawn(function()
+		for _ = 1, 3 do
+			task.wait(2.5)
+			if currentData ~= nil then
+				return
+			end
+			remotes.ClientReady:FireServer()
 		end
 	end)
 end

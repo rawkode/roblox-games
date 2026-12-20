@@ -31,19 +31,20 @@ RidingService.Init(remotes, DataService, HorseService, PlotService)
 CareService.Init(remotes, DataService, HorseService, PlotService)
 EconomyService.Init(remotes, DataService, HorseService, PlotService, RidingService)
 
--- 3. Player lifecycle wiring
-local function onPlayerAdded(player: Player)
-	local data = DataService.LoadPlayer(player)
-	if player.Parent ~= Players then
-		DataService.RemovePlayer(player)
+-- 3. Player lifecycle wiring & ClientReady handshake
+local clientReady: { [number]: boolean } = {}
+local playerLoaded: { [number]: boolean } = {}
+local welcomeNotified: { [number]: boolean } = {}
+local lastClientReadyAt: { [number]: number } = {}
+
+local function sendWelcomeIfNeeded(player: Player)
+	local userId = player.UserId
+	if welcomeNotified[userId] then
 		return
 	end
-
-	PlotService.AssignPlot(player, data.UnlockedStalls)
-	HorseService.SpawnPlayerHorses(player)
-	DataService.SyncClient(player)
-
-	if not data.HasClaimedStarter then
+	local data = DataService.GetData(player)
+	if data and not data.HasClaimedStarter then
+		welcomeNotified[userId] = true
 		DataService.Notify(
 			player,
 			"Welcome to Seraphina's Stable! Choose your starter horse to begin.",
@@ -52,7 +53,47 @@ local function onPlayerAdded(player: Player)
 	end
 end
 
+remotes.ClientReady.OnServerEvent:Connect(function(player: Player)
+	local userId = player.UserId
+	local now = os.clock()
+	local last = lastClientReadyAt[userId]
+	if last and (now - last) < 1 then
+		return
+	end
+	lastClientReadyAt[userId] = now
+	clientReady[userId] = true
+
+	if playerLoaded[userId] then
+		DataService.SyncClient(player)
+		sendWelcomeIfNeeded(player)
+	end
+end)
+
+local function onPlayerAdded(player: Player)
+	local userId = player.UserId
+	local data = DataService.LoadPlayer(player)
+	if player.Parent ~= Players then
+		DataService.RemovePlayer(player)
+		return
+	end
+
+	PlotService.AssignPlot(player, data.UnlockedStalls)
+	HorseService.SpawnPlayerHorses(player)
+	playerLoaded[userId] = true
+	DataService.SyncClient(player)
+
+	if clientReady[userId] then
+		sendWelcomeIfNeeded(player)
+	end
+end
+
 local function onPlayerRemoving(player: Player)
+	local userId = player.UserId
+	clientReady[userId] = nil
+	playerLoaded[userId] = nil
+	welcomeNotified[userId] = nil
+	lastClientReadyAt[userId] = nil
+
 	RidingService.ForceDismount(player)
 	HorseService.DespawnPlayerHorses(player)
 	DataService.RemovePlayer(player)
