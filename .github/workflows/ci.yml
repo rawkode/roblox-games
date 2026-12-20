@@ -32,8 +32,10 @@ jobs:
       - name: Lint Luau code (Selene)
         run: selene src tests
 
-      - name: Run unit tests & E2E simulation (Lune)
-        run: lune run tests/run.luau
+      - name: Run unit tests, E2E simulation & regression suite (Lune)
+        run: |
+          lune run tests/run.luau
+          lune run tests/regression.luau
 
       - name: Build place file (Rojo)
         run: rojo build default.project.json -o seraphinas-stable.rbxl

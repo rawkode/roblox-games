@@ -1,0 +1,491 @@
+--!strict
+
+-- Headless regression suite covering persistence races, session locking,
+-- concurrent economy mutations, riding speed modifiers, and plot capacity.
+-- Run from seraphinas-stable/ (or repo root) via: lune run tests/regression.luau
+
+local fs = require("@lune/fs")
+local luau = require("@lune/luau")
+local process = require("@lune/process")
+local roblox = require("@lune/roblox")
+local serde = require("@lune/serde")
+
+local function resolveSrcDir(): string
+	for _, candidate in { "src", "seraphinas-stable/src" } do
+		if fs.isDir(candidate) then
+			return candidate
+		end
+	end
+	error("Could not locate src directory from cwd: " .. process.cwd)
+end
+
+local SRC_DIR = resolveSrcDir()
+
+local checks = 0
+local failures = 0
+
+local function expect(label: string, actual: any, expected: any)
+	checks += 1
+	local pass = if type(actual) == "number" and type(expected) == "number"
+		then math.abs(actual - expected) < 1e-4
+		else actual == expected
+	if not pass then
+		failures += 1
+	end
+	print(
+		string.format(
+			"[%s] %s (expected %s, observed %s)",
+			if pass then "PASS" else "FAIL",
+			label,
+			tostring(expected),
+			tostring(actual)
+		)
+	)
+end
+
+-- 1. Verify all Luau source files under src/ compile cleanly
+local compiledCount = 0
+local function compileDir(dir: string)
+	for _, name in fs.readDir(dir) do
+		local path = dir .. "/" .. name
+		if fs.isDir(path) then
+			compileDir(path)
+		elseif string.match(name, "%.luau$") then
+			assert(luau.compile(fs.readFile(path)))
+			compiledCount += 1
+		end
+	end
+end
+compileDir(SRC_DIR)
+print(string.format("Compiled %d Luau files", compiledCount))
+
+local function makeFolderNodes(folder: string): { [string]: any }
+	local result: { [string]: any } = {
+		WaitForChild = function(self: any, name: string)
+			return self[name]
+		end,
+	}
+	local fullDir = SRC_DIR .. "/" .. folder
+	for _, file in fs.readDir(fullDir) do
+		if string.match(file, "%.luau$") then
+			local modName = string.sub(file, 1, -6)
+			result[modName] = {
+				Parent = result,
+				path = fullDir .. "/" .. file,
+			}
+		end
+	end
+	return result
+end
+
+local sharedNodes = makeFolderNodes("shared")
+local serverNodes = makeFolderNodes("server")
+local clientNodes = makeFolderNodes("client")
+
+local function jsonCopy(value: any): any
+	if value == nil then
+		return nil
+	end
+	return serde.decode("json", serde.encode("json", value))
+end
+
+local dataStore: { [string]: any } = {}
+function dataStore.UpdateAsync(self: any, key: string, fn: (any) -> any): any
+	local snapshot = jsonCopy(fn(jsonCopy(self[key])))
+	if snapshot then
+		self[key] = snapshot
+		if self.onWrite then
+			self.onWrite()
+		end
+	end
+	return jsonCopy(snapshot)
+end
+
+local services: { [string]: any } = {
+	ReplicatedStorage = {
+		Shared = sharedNodes,
+		WaitForChild = sharedNodes.WaitForChild,
+	},
+	DataStoreService = {
+		GetDataStore = function()
+			return dataStore
+		end,
+		GetRequestBudgetForRequestType = function()
+			return 200
+		end,
+	},
+	RunService = {
+		IsStudio = function()
+			return false
+		end,
+	},
+}
+
+local mockGame = {
+	JobId = "A",
+	GetService = function(_self: any, name: string)
+		return services[name]
+	end,
+	BindToClose = function() end,
+}
+
+local moduleCache: { [any]: any } = {}
+local function loadModule(node: any): any
+	if moduleCache[node] then
+		return moduleCache[node]
+	end
+	local env: { [string]: any } = table.clone(roblox) :: any
+	env.script = node
+	env.game = mockGame
+	env.Random = {
+		new = function()
+			return {
+				NextNumber = function(_self: any, a: number, b: number)
+					return (a + b) / 2
+				end,
+				NextInteger = function(_self: any, a: number, _b: number)
+					return a
+				end,
+			}
+		end,
+	}
+	env.require = loadModule
+	env.task = {
+		wait = coroutine.yield,
+		spawn = function(fn: any, ...: any)
+			fn(...)
+		end,
+	}
+	env.RaycastParams = {
+		new = function()
+			return {}
+		end,
+	}
+	local chunk = luau.load(fs.readFile(node.path), {
+		debugName = node.path,
+		environment = env,
+		injectGlobals = true,
+	})
+	local loaded = chunk()
+	moduleCache[node] = loaded
+	return loaded
+end
+
+local function makeSignal()
+	return {
+		Connect = function(self: any, fn: any)
+			self.fn = fn
+			return {
+				Disconnect = function() end,
+			}
+		end,
+	}
+end
+
+local sessionLogic = loadModule(sharedNodes.SessionDataLogic)
+local economyLogic = loadModule(sharedNodes.EconomyLogic)
+local careLogic = loadModule(sharedNodes.CareLogic)
+local catalog = loadModule(sharedNodes.HorseCatalog)
+local dataService = loadModule(serverNodes.DataService)
+
+-- 2. Session lock envelope & stale-session overwrite regressions
+local _, newProfile = sessionLogic.TryAcquireLock(nil, "A", 100)
+expect(
+	"Second server is blocked before the first save",
+	(sessionLogic.TryAcquireLock(jsonCopy(newProfile), "B", 101)),
+	"locked"
+)
+expect(
+	"First server can release an unsaved profile",
+	(sessionLogic.TransformReleaseOnly(jsonCopy(newProfile), "A")),
+	true
+)
+
+local _, lockedExisting = sessionLogic.TryAcquireLock({ Coins = 30 }, "A", 100)
+expect(
+	"Existing profile blocks a second server before expiry",
+	(sessionLogic.TryAcquireLock(lockedExisting, "B", 101)),
+	"locked"
+)
+
+local expiredStatus, stolenEnvelope = sessionLogic.TryAcquireLock(lockedExisting, "B", 401)
+expect("Expired session permits a new owner", expiredStatus, "acquired")
+
+local _, updatedByB = sessionLogic.TransformSave(stolenEnvelope, { Coins = 50 }, "B", 402, true)
+local staleSaved, staleFinal =
+	sessionLogic.TransformSave(updatedByB, { Coins = 31 }, "A", 403, true)
+expect(
+	"Newer progress survives an old session finishing late",
+	if staleSaved then staleFinal.Data.Coins else updatedByB.Data.Coins,
+	50
+)
+
+-- 3. Dirty revision tracking regressions (coins earned before & during save)
+local controlPlayer = { UserId = 100 }
+local controlData = dataService.LoadPlayer(controlPlayer)
+controlData.Coins = 215
+dataService.MarkDirty(controlPlayer)
+assert(dataService.SavePlayer(controlPlayer))
+dataService.RemovePlayer(controlPlayer)
+expect("Coin earned before a save persists after leaving", dataStore.Player_100.Data.Coins, 215)
+
+local midSavePlayer = { UserId = 1 }
+local midSaveData = dataService.LoadPlayer(midSavePlayer)
+midSaveData.Coins = 200
+dataService.MarkDirty(midSavePlayer)
+dataStore.onWrite = function()
+	dataStore.onWrite = nil
+	midSaveData.Coins += 15
+	dataService.MarkDirty(midSavePlayer)
+end
+assert(dataService.SavePlayer(midSavePlayer))
+dataService.RemovePlayer(midSavePlayer)
+expect(
+	"Coin earned during a save persists after leaving",
+	dataStore.Player_1.Data.Coins,
+	midSaveData.Coins
+)
+
+-- 4. Rapid reconnect during previous player's leave save
+local reconnectPlayer = { UserId = 2 }
+assert(dataService.LoadPlayer(reconnectPlayer))
+local rejoinCo = coroutine.create(dataService.LoadPlayer)
+dataStore.onWrite = function()
+	dataStore.onWrite = nil
+	assert(coroutine.resume(rejoinCo, { UserId = 2 }))
+end
+dataService.RemovePlayer(reconnectPlayer)
+if coroutine.status(rejoinCo) == "suspended" then
+	assert(coroutine.resume(rejoinCo))
+end
+expect(
+	"Rejoin during previous save retains a session",
+	dataService.GetData({ UserId = 2 }) ~= nil,
+	true
+)
+
+-- 5. Concurrent ClaimStarter & AdoptHorse regressions (async TextService yield)
+local nextGuid = 0
+services.HttpService = {
+	GenerateGUID = function()
+		nextGuid += 1
+		return tostring(nextGuid)
+	end,
+}
+services.Players = { PlayerRemoving = makeSignal() }
+services.RunService.Heartbeat = makeSignal()
+services.Workspace = {
+	FindFirstChild = function()
+		return nil
+	end,
+}
+services.ProximityPromptService = { PromptTriggered = makeSignal() }
+services.TextService = {
+	FilterStringAsync = function(_self: any, name: string)
+		coroutine.yield()
+		return {
+			GetNonChatStringForBroadcastAsync = function()
+				return name
+			end,
+		}
+	end,
+}
+
+local horseService = loadModule(serverNodes.HorseService)
+local economyService = loadModule(serverNodes.EconomyService)
+
+local remotes: { [string]: any } = {}
+for _, name in loadModule(sharedNodes.Remotes).REMOTE_NAMES do
+	remotes[name] = {
+		OnServerEvent = makeSignal(),
+		FireAllClients = function() end,
+		FireClient = function() end,
+	}
+end
+
+local plotStub = {
+	GetPlayerPlot = function()
+		return { Model = {} }
+	end,
+	UpdateStallNameplate = function() end,
+}
+horseService.SpawnSingleHorse = function()
+	return {}
+end
+
+local starterPlayer = { UserId = 3 }
+local starterData = dataService.LoadPlayer(starterPlayer)
+horseService.Init(remotes, dataService, plotStub, {})
+economyService.Init(remotes, dataService, horseService, plotStub, {})
+
+local function concurrentSubmissions(remoteName: string, player: any, payload: any)
+	local fn = remotes[remoteName].OnServerEvent.fn
+	local first = coroutine.create(fn)
+	local second = coroutine.create(fn)
+	assert(coroutine.resume(first, player, payload))
+	assert(coroutine.resume(second, player, payload))
+	if coroutine.status(first) == "suspended" then
+		assert(coroutine.resume(first))
+	end
+	if coroutine.status(second) == "suspended" then
+		assert(coroutine.resume(second))
+	end
+end
+
+concurrentSubmissions("ClaimStarter", starterPlayer, { PresetId = "clover", Name = "Clover" })
+expect("Only one starter is granted", #starterData.Horses, 1)
+
+local adoptPlayer = { UserId = 4 }
+local adoptData = dataService.LoadPlayer(adoptPlayer)
+local preset = catalog.StarterPresets[1]
+local cost = economyLogic.CalculateAdoptionCost(
+	preset.BreedId,
+	preset.CoatId,
+	preset.MarkingId,
+	preset.ManeId
+)
+adoptData.Coins = cost
+adoptData.HasClaimedStarter = true
+adoptData.Horses = { starterData.Horses[1] }
+concurrentSubmissions("AdoptHorse", adoptPlayer, preset)
+expect("Two overlapping adoptions with funds for one horse charge once", adoptData.Coins, 0)
+expect("No horse exceeds available stalls", #adoptData.Horses, 2)
+expect(
+	"All horses survive reloading",
+	#economyLogic.SanitizePlayerData(adoptData).Horses,
+	#adoptData.Horses
+)
+
+-- 6. Plot capacity: 6 players get plots, 7th returns nil & init.server kicks/releases lock
+services.Lighting = roblox.Instance.new("Lighting")
+services.Workspace = roblox.Instance.new("Workspace")
+local worldBuilder = loadModule(serverNodes.WorldBuilder)
+worldBuilder.BuildWorld()
+
+local plotService = loadModule(serverNodes.PlotService)
+plotService.Init()
+for i = 1, 7 do
+	local p = { UserId = 10 + i, Name = "Rider" .. i, DisplayName = "Rider" .. i }
+	local handle = plotService.AssignPlot(p, 2)
+	if i == 6 then
+		expect("Six concurrent players can get a plot", handle ~= nil, true)
+	end
+	if i == 7 then
+		expect("Seventh player does not silently share a plot", handle == nil, true)
+	end
+end
+
+-- Verify server bootstrap explicitly checks PlotService.AssignPlot and releases lock on overflow
+local initSource = fs.readFile(SRC_DIR .. "/server/init.server.luau")
+expect(
+	"Server init handles exhausted plots explicitly",
+	string.find(initSource, "if not plot then", 1, true) ~= nil
+		and string.find(initSource, "ReleaseWithoutSaving", 1, true) ~= nil,
+	true
+)
+
+-- 7. Riding speed modifiers apply exactly once (no double multiplier)
+local horseBuilder = loadModule(serverNodes.HorseBuilder)
+local horse = economyLogic.CreateHorseRecord(
+	"1",
+	"Clover",
+	"shetland_pony",
+	"dapple_grey",
+	"dapples",
+	"silver",
+	1
+)
+
+local function noop() end
+local function fakeInstance(className: string, children: { [string]: any }?): any
+	local obj: { [string]: any } = children or {}
+	function obj.IsA(_self: any, targetClass: string)
+		return className == targetClass
+	end
+	function obj.FindFirstChild(self: any, name: string)
+		return self[name]
+	end
+	function obj.GetAttribute(self: any, name: string)
+		return self[name]
+	end
+	function obj.SetAttribute(self: any, name: string, value: any)
+		self[name] = value
+	end
+	obj.Parent = true
+	return obj
+end
+
+local velocity = fakeInstance("LinearVelocity", { Enabled = true })
+local root = fakeInstance("BasePart", {
+	RidingVelocity = velocity,
+	Size = roblox.Vector3.new(2, 4, 4),
+	CFrame = roblox.CFrame.new(),
+	Position = roblox.Vector3.zero,
+	AssemblyLinearVelocity = roblox.Vector3.zero,
+})
+local horseModel = fakeInstance("Model", {
+	HumanoidRootPart = root,
+	PrimaryPart = root,
+})
+services.Workspace = fakeInstance("Workspace", {
+	Horses = fakeInstance("Folder", { Horse_1 = horseModel }),
+	Raycast = function()
+		return {}
+	end,
+})
+services.ContextActionService = { BindActionAtPriority = noop }
+services.RunService.RenderStepped = makeSignal()
+local humanoid = {
+	MoveDirection = roblox.Vector3.new(1, 0, 0),
+	GetStateEnabled = function()
+		return false
+	end,
+	SetStateEnabled = noop,
+}
+services.Players.LocalPlayer = {
+	Character = {
+		FindFirstChildOfClass = function()
+			return humanoid
+		end,
+	},
+	CharacterAdded = makeSignal(),
+}
+remotes.SetHorseAnimState.FireServer = noop
+
+local ridingController = loadModule(clientNodes.RidingController)
+horseBuilder.SyncAttributes(horseModel, horse)
+ridingController.Init(remotes, {
+	OnStateChanged = noop,
+	GetHorseById = function()
+		return horse
+	end,
+	GetMountedHorseId = function()
+		return horse.Id
+	end,
+})
+ridingController.SetGait("Gallop")
+
+for index, value in { 0, 100, 100 } do
+	horse.Stats.Thirst = value
+	horse.Stats.Happiness = value
+	horse.Stats.Cleanliness = value
+	horse.Stats.Hunger = value
+	horse.Stats.HoofBuffUntil = if index == 3 then os.time() + 120 else 0
+	horseBuilder.SyncAttributes(horseModel, horse)
+	services.RunService.RenderStepped.fn(1 / 60)
+	local baseSpeed = catalog.BreedsById[horse.BreedId].Stats.TopSpeed
+	expect(
+		"Gallop speed with care stats at "
+			.. tostring(value)
+			.. (if index == 3 then " and a hoof buff" else ""),
+		velocity.PlaneVelocity.Magnitude,
+		careLogic.GetEffectiveTopSpeed(baseSpeed, horse.Stats)
+	)
+end
+
+print(
+	string.format("Regression checks complete: %d passed, %d failed", checks - failures, failures)
+)
+if failures > 0 then
+	process.exit(1)
+end

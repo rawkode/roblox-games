@@ -116,6 +116,7 @@
             chmod -R u+w ./project
             cd ./project
             lune run tests/run.luau
+            lune run tests/regression.luau
             touch "$out"
           '';
         }
@@ -195,6 +196,7 @@
               fi
               cd "$project_dir"
               lune run tests/run.luau
+              lune run tests/regression.luau
             '';
           };
 
@@ -239,6 +241,8 @@
               selene src tests
               echo "==> Running unit tests & E2E simulation (Lune)"
               lune run tests/run.luau
+              echo "==> Running concurrency & persistence regression suite (Lune)"
+              lune run tests/regression.luau
               echo "==> Building place file (Rojo)"
               rojo build default.project.json -o seraphinas-stable.rbxl
               echo "All checks passed! Built: $project_dir/seraphinas-stable.rbxl"
