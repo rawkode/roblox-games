@@ -1271,221 +1271,316 @@ expect("Pegasus includes LeftWingJoint and RightWingJoint", pegasusHasWingJoints
 expect("All core anatomy, tack, and halter parts exist", missingCoreCount, 0)
 expect("ApplyTack and ApplyCareVisuals succeed on redesigned horses", applyOk, true)
 
--- 13. Sculpted 3D Horse Mesh Library (geometry, winding, manifold, bake-then-destroy & mesh rig)
-local horseMeshLib = loadModule(sharedNodes.HorseMeshLibrary)
-local invalidMeshCount = 0
-local nonPositiveVolCount = 0
-local nonManifoldCount = 0
+-- 13. Sculpted horses meshes: geometry, bake pipeline, rig, and simple-shape fallback
+local function testSculptedMeshes()
+	local library = loadModule(sharedNodes.HorseMeshLibrary)
+	local invalid, triangles = 0, {}
+	for _, meshName in library.MeshNames do
+		local data = library.BuildMeshData(meshName)
+		triangles[meshName] = #data.Triangles
+		local ok, message = library.ValidateMeshData(data)
+		if not ok then
+			invalid += 1
+			print(meshName, message)
+		end
+	end
+	expect("Sculpted meshes are closed, outward-facing and inside the unit box", invalid, 0)
 
-for _, meshName in horseMeshLib.MeshNames do
-	local data = horseMeshLib.BuildMeshData(meshName)
-	local okMesh, _, vol = horseMeshLib.ValidateMeshData(data)
-	if not okMesh then
-		invalidMeshCount += 1
-	end
-	if vol <= 0 then
-		nonPositiveVolCount += 1
-	end
-	local edgeCount: { [string]: number } = {}
-	for _, tri in data.Triangles do
-		local a, b, c = tri[1], tri[2], tri[3]
-		local e1 = a .. "->" .. b
-		local e2 = b .. "->" .. c
-		local e3 = c .. "->" .. a
-		edgeCount[e1] = (edgeCount[e1] or 0) + 1
-		edgeCount[e2] = (edgeCount[e2] or 0) + 1
-		edgeCount[e3] = (edgeCount[e3] or 0) + 1
-	end
-	for _, tri in data.Triangles do
-		local a, b, c = tri[1], tri[2], tri[3]
-		local edges = {
-			{ a .. "->" .. b, b .. "->" .. a },
-			{ b .. "->" .. c, c .. "->" .. b },
-			{ c .. "->" .. a, a .. "->" .. c },
+	local stats = { created = 0, destroyed = 0, live = 0, maxLive = 0, baked = 0, badShades = 0 }
+	local contentApi = {
+		fromObject = function(object: any)
+			return { Kind = "object", Ref = object }
+		end,
+	}
+	local function newEditableMesh(): any
+		stats.created += 1
+		stats.live += 1
+		stats.maxLive = math.max(stats.maxLive, stats.live)
+		local ids = 0
+		local function nextId(): number
+			ids += 1
+			return ids
+		end
+		return {
+			AddVertex = nextId,
+			AddNormal = nextId,
+			AddTriangle = nextId,
+			AddColor = function(_self: any, color: any): number
+				if math.max(color.R, color.G, color.B) > 1 then
+					stats.badShades += 1
+				end
+				return nextId()
+			end,
+			SetFaceNormals = function() end,
+			SetFaceColors = function() end,
+			Destroy = function()
+				stats.destroyed += 1
+				stats.live -= 1
+			end,
 		}
-		for _, pair in edges do
-			if edgeCount[pair[1]] ~= 1 or edgeCount[pair[2]] ~= 1 then
-				nonManifoldCount += 1
+	end
+	-- Mirrors the engine: content creation returns a status followed by the content, and mesh
+	-- parts can only be made from baked content
+	local function newAssetService(status: any): any
+		return {
+			CreateEditableMesh = newEditableMesh,
+			CreateDataModelContentAsync = function(_self: any, source: any): (any, any)
+				return status, { Kind = "baked", Source = source }
+			end,
+			CreateMeshPartAsync = function(_self: any, content: any): any
+				assert(
+					type(content) == "table" and content.Kind == "baked",
+					"CreateMeshPartAsync expects Content"
+				)
+				stats.baked += 1
+				local part = roblox.Instance.new("MeshPart")
+				part:SetAttribute("MeshName", library.MeshNames[stats.baked])
+				return part
+			end,
+		}
+	end
+
+	library.ResetForTests()
+	library.SetRuntimeOverridesForTests(
+		newAssetService(roblox.Enum.CreateContentResult.Success),
+		contentApi
+	)
+	expect("Sculpted meshes bake", library.Preload(), true)
+	expect("Every sculpted mesh becomes one template", stats.baked, #library.MeshNames)
+	expect("Every EditableMesh is destroyed after baking", stats.destroyed, stats.created)
+	expect("Only one EditableMesh is alive at a time", stats.maxLive, 1)
+	expect("Vertex shades are valid colours", stats.badShades, 0)
+
+	local missing, detached, specialMeshes, hoofErrors, applyErrors = 0, 0, 0, 0, 0
+	local heaviest = 0
+	for _, spec in geoTestSpecs do
+		local record = economyLogic.CreateHorseRecord(
+			spec.Id .. "_mesh",
+			"Sculpted",
+			spec.Breed,
+			spec.Coat,
+			spec.Marking,
+			spec.Mane,
+			1
+		)
+		local model = hbForGeo.BuildHorse(record, 88, roblox.CFrame.new(0, 0, 0))
+		for _, jointName in requiredBaseJoints do
+			local joint = model:FindFirstChild(jointName, true)
+			if not joint or not joint:IsA("Motor6D") then
+				missing += 1
+			end
+		end
+		for _, partName in
+			{
+				"Neck",
+				"Head",
+				"Muzzle",
+				"TailRoot",
+				"Saddle",
+				"Blanket",
+				"RiderSeat",
+				"Tack",
+				"Accessories",
+				"MudSpots",
+				"NameTag",
+			}
+		do
+			if not model:FindFirstChild(partName, true) then
+				missing += 1
+			end
+		end
+		if not model.Torso:IsA("MeshPart") or not model.Muzzle:FindFirstChild("LeadAttachment") then
+			missing += 1
+		end
+
+		local attached: { [any]: boolean } = {}
+		local total = 0
+		for _, item in model:GetDescendants() do
+			if item:IsA("SpecialMesh") then
+				specialMeshes += 1
+			elseif item:IsA("Weld") or item:IsA("Motor6D") then
+				attached[item.Part1] = true
+				-- Parts must be placed where their joint holds them
+				local from = item.Part0.CFrame * item.C0
+				local to = item.Part1.CFrame * item.C1
+				if (from.Position - to.Position).Magnitude > 0.01 then
+					detached += 1
+				end
+			elseif item:IsA("MeshPart") then
+				total += triangles[item:GetAttribute("MeshName")]
+			end
+		end
+		for _, item in model:GetDescendants() do
+			if item:IsA("BasePart") and item ~= model.PrimaryPart and not attached[item] then
+				detached += 1
+			end
+		end
+		heaviest = math.max(heaviest, total)
+
+		for _, prefix in { "FL", "FR", "BL", "BR" } do
+			local hoof = model:FindFirstChild(prefix .. "_Hoof", true)
+			if not hoof or math.abs(hoof.CFrame.Y - hoof.Size.Y * 0.5) > 0.01 then
+				hoofErrors += 1
+			end
+		end
+		if
+			not pcall(hbForGeo.ApplyTack, model, record.Tack)
+			or not pcall(hbForGeo.ApplyCareVisuals, model, record.Stats)
+		then
+			applyErrors += 1
+		end
+	end
+	expect("Sculpted horses keep every joint and named part", missing, 0)
+	expect("Every sculpted part is attached exactly at its joint", detached, 0)
+	expect("Sculpted horses contain zero SpecialMeshes", specialMeshes, 0)
+	expect("All four sculpted hooves rest on the ground", hoofErrors, 0)
+	expect("Tack and care visuals apply to sculpted horses", applyErrors, 0)
+	print(string.format("Heaviest sculpted model: %d triangles", heaviest))
+	expect("Sculpted horses stay within 30k triangles", heaviest <= 30000, true)
+
+	for label, assetService in
+		{
+			["Mesh APIs are disabled"] = {
+				CreateEditableMesh = function()
+					error("Mesh APIs are disabled")
+				end,
+			},
+			["baking is refused"] = newAssetService("Refused"),
+		} :: { [string]: any }
+	do
+		library.ResetForTests()
+		library.SetRuntimeOverridesForTests(assetService, contentApi)
+		expect("Sculpting turns off when " .. label, library.Preload(), false)
+		local spec = geoTestSpecs[1]
+		local record = economyLogic.CreateHorseRecord(
+			"fallback",
+			"Fallback",
+			spec.Breed,
+			spec.Coat,
+			spec.Marking,
+			spec.Mane,
+			1
+		)
+		local model = hbForGeo.BuildHorse(record, 88, roblox.CFrame.new(0, 0, 0))
+		expect(
+			"Simple shapes are used when " .. label,
+			model.Torso:IsA("Part") and model:FindFirstChild("FL_Hoof", true) ~= nil,
+			true
+		)
+	end
+	expect("Failed bakes release their EditableMesh", stats.live, 0)
+	library.ResetForTests()
+end
+testSculptedMeshes()
+
+-- 14. Overlapping ground surfaces at nearly the same height flicker (z-fighting)
+local function testGroundLayers()
+	local Vector2 = roblox.Vector2
+	local MIN_GAP = 0.035
+	type Surface =
+		{ Top: number, Name: string, Points: { Vector2 }, Centre: Vector2, Radius: number }
+
+	local function surfaceOf(part: any): Surface?
+		if not part:IsA("Part") or part.Transparency >= 0.95 then
+			return nil
+		end
+		local cf, size = part.CFrame, part.Size
+		local axes = {
+			{ cf.RightVector, size.X },
+			{ cf.UpVector, size.Y },
+			{ cf.LookVector, size.Z },
+		}
+		local up = 0
+		for i, axis in axes do
+			if math.abs(axis[1].Y) > 0.9999 then
+				up = i
+			end
+		end
+		local isCylinder = part.Shape == roblox.Enum.PartType.Cylinder
+		if up == 0 or part.Shape == roblox.Enum.PartType.Ball or (isCylinder and up ~= 1) then
+			return nil
+		end
+		local a, b = axes[up % 3 + 1], axes[(up + 1) % 3 + 1]
+		local points = {}
+		local corners = if isCylinder then 24 else 4
+		for i = 1, corners do
+			local angle = (i - 0.5) / corners * math.pi * 2
+			local scale = if isCylinder then 0.5 else math.sqrt(0.5)
+			local p = cf.Position
+				+ a[1] * (math.cos(angle) * a[2] * scale)
+				+ b[1] * (math.sin(angle) * b[2] * scale)
+			points[i] = Vector2.new(p.X, p.Z)
+		end
+		return {
+			Top = cf.Position.Y + axes[up][2] * 0.5,
+			Name = part.Name,
+			Points = points,
+			Centre = Vector2.new(cf.Position.X, cf.Position.Z),
+			Radius = math.sqrt(a[2] ^ 2 + b[2] ^ 2) * 0.5,
+		}
+	end
+
+	-- Separating axis test; touching edges do not count as overlap
+	local function overlaps(first: Surface, second: Surface): boolean
+		if (first.Centre - second.Centre).Magnitude >= first.Radius + second.Radius then
+			return false
+		end
+		for _, shape in { first, second } do
+			for i, p in shape.Points do
+				local edge = shape.Points[i % #shape.Points + 1] - p
+				local normal = Vector2.new(-edge.Y, edge.X).Unit
+				local lowA, highA, lowB, highB = math.huge, -math.huge, math.huge, -math.huge
+				for _, q in first.Points do
+					lowA, highA = math.min(lowA, q:Dot(normal)), math.max(highA, q:Dot(normal))
+				end
+				for _, q in second.Points do
+					lowB, highB = math.min(lowB, q:Dot(normal)), math.max(highB, q:Dot(normal))
+				end
+				if highA - lowB < 0.1 or highB - lowA < 0.1 then
+					return false
+				end
+			end
+		end
+		return true
+	end
+
+	local surfaces: { Surface } = {}
+	for _, root in worldWorkspace:GetChildren() do
+		if root.Name == "Horses" then
+			continue -- Animals move; only the fixed scenery is checked
+		end
+		for _, part in root:GetDescendants() do
+			local surface = surfaceOf(part)
+			if surface and surface.Top < 0.6 then
+				table.insert(surfaces, surface)
 			end
 		end
 	end
+	table.sort(surfaces, function(a, b)
+		return a.Top < b.Top
+	end)
+	local paths, conflicts = 0, {}
+	for i, lower in surfaces do
+		if lower.Name == "PathSpoke" then
+			paths += 1
+		end
+		for j = i + 1, #surfaces do
+			local upper = surfaces[j]
+			if upper.Top - lower.Top >= MIN_GAP then
+				break
+			end
+			if overlaps(lower, upper) then
+				table.insert(conflicts, lower.Name .. " / " .. upper.Name)
+			end
+		end
+	end
+	expect("Ground layer check sees the plaza paths", paths >= 9, true)
+	if #conflicts > 0 then
+		print("Flickering surfaces: " .. table.concat(conflicts, ", ", 1, math.min(#conflicts, 12)))
+	end
+	expect("No overlapping ground surfaces share a height", #conflicts, 0)
 end
-
-expect("All 16 sculpted meshes pass ValidateMeshData", invalidMeshCount, 0)
-expect("All 16 sculpted meshes have positive signed volume (outward CCW)", nonPositiveVolCount, 0)
-expect("All 16 sculpted meshes are closed oriented manifolds", nonManifoldCount, 0)
-
--- Test bake-then-destroy runtime pipeline (zero leaked EditableMesh budget)
-local createdEm = 0
-local destroyedEm = 0
-local liveEm = 0
-local maxLiveEm = 0
-local bakedCalls = 0
-local meshPartsCreated = 0
-
-local mockContent = {
-	fromObject = function(obj: any)
-		return { Kind = "object", Ref = obj }
-	end,
-}
-
-local mockAssetService = {
-	CreateEditableMesh = function()
-		createdEm += 1
-		liveEm += 1
-		if liveEm > maxLiveEm then
-			maxLiveEm = liveEm
-		end
-		local nextVert = 0
-		local nextNorm = 0
-		local nextFace = 0
-		local alive = true
-		return {
-			AddVertex = function()
-				nextVert += 1
-				return nextVert
-			end,
-			AddNormal = function()
-				nextNorm += 1
-				return nextNorm
-			end,
-			AddTriangle = function()
-				nextFace += 1
-				return nextFace
-			end,
-			SetFaceNormals = function() end,
-			RemoveUnused = function() end,
-			Destroy = function()
-				if alive then
-					alive = false
-					destroyedEm += 1
-					liveEm -= 1
-				end
-			end,
-		}
-	end,
-	CreateDataModelContentAsync = function(_self: any, contentObj: any)
-		bakedCalls += 1
-		return { Kind = "baked", Source = contentObj }
-	end,
-	CreateMeshPartAsync = function(_self: any, _content: any, _opts: any)
-		meshPartsCreated += 1
-		return roblox.Instance.new("MeshPart")
-	end,
-}
-
-horseMeshLib.ResetForTests()
-horseMeshLib.SetRuntimeOverridesForTests(mockAssetService, mockContent)
-local preloadedOk = horseMeshLib.Preload()
-
-expect("HorseMeshLibrary.Preload succeeds with AssetService bake API", preloadedOk, true)
-expect(
-	"HorseMeshLibrary creates one EditableMesh per sculpted shape",
-	createdEm,
-	#horseMeshLib.MeshNames
-)
-expect(
-	"HorseMeshLibrary bakes static DataModel content for every mesh",
-	bakedCalls,
-	#horseMeshLib.MeshNames
-)
-expect("HorseMeshLibrary destroys every EditableMesh after baking", destroyedEm, createdEm)
-expect("HorseMeshLibrary holds at most 1 EditableMesh alive at once", maxLiveEm, 1)
-expect(
-	"HorseMeshLibrary caches one MeshPart template per shape",
-	meshPartsCreated,
-	#horseMeshLib.MeshNames
-)
-
--- Verify all 6 test breeds build properly in smooth MeshPart mode
-local meshModeMissingJoints = 0
-local meshModeMissingCore = 0
-local meshModeSpecialMeshes = 0
-local meshModeTorsoIsMesh = true
-local meshModeHoofGroundErrors = 0
-local meshModeApplyOk = true
-
-for _, spec in geoTestSpecs do
-	local rec = economyLogic.CreateHorseRecord(
-		spec.Id .. "_mesh",
-		"MeshTestHorse",
-		spec.Breed,
-		spec.Coat,
-		spec.Marking,
-		spec.Mane,
-		1
-	)
-	local model = hbForGeo.BuildHorse(rec, 88, roblox.CFrame.new(0, 0, 0))
-	local torsoCheck = model:FindFirstChild("Torso")
-	if not (torsoCheck and torsoCheck:IsA("MeshPart")) then
-		meshModeTorsoIsMesh = false
-	end
-	for _, desc in model:GetDescendants() do
-		if desc:IsA("SpecialMesh") then
-			meshModeSpecialMeshes += 1
-		end
-	end
-	for _, jointName in requiredBaseJoints do
-		local j = model:FindFirstChild(jointName, true)
-		if not j or not j:IsA("Motor6D") then
-			meshModeMissingJoints += 1
-		end
-	end
-	for _, partName in requiredCoreParts do
-		if not model:FindFirstChild(partName, true) then
-			meshModeMissingCore += 1
-		end
-	end
-	local flHoof = model:FindFirstChild("FL_Hoof", true)
-	if not flHoof or math.abs((flHoof.CFrame.Y - flHoof.Size.Y * 0.5)) > 0.01 then
-		meshModeHoofGroundErrors += 1
-	end
-	local okTack = pcall(hbForGeo.ApplyTack, model, rec.Tack)
-	local okCare = pcall(hbForGeo.ApplyCareVisuals, model, rec.Stats)
-	if not okTack or not okCare then
-		meshModeApplyOk = false
-	end
-end
-
-expect("Smooth-mesh horses use MeshPart Torso", meshModeTorsoIsMesh, true)
-expect("Smooth-mesh horses contain zero SpecialMeshes", meshModeSpecialMeshes, 0)
-expect("Smooth-mesh horses keep all 14 base Motor6D joints", meshModeMissingJoints, 0)
-expect("Smooth-mesh horses keep all core anatomy and tack parts", meshModeMissingCore, 0)
-expect("Smooth-mesh horses place hooves flush at ground Y=0", meshModeHoofGroundErrors, 0)
-expect("ApplyTack and ApplyCareVisuals succeed in smooth-mesh mode", meshModeApplyOk, true)
-
--- Verify graceful fallback when Mesh APIs are unavailable
-horseMeshLib.ResetForTests()
-horseMeshLib.SetRuntimeOverridesForTests({
-	CreateEditableMesh = function()
-		error("Allow Mesh / Image APIs disabled")
-	end,
-	CreateMeshPartAsync = function()
-		error("Allow Mesh / Image APIs disabled")
-	end,
-}, mockContent)
-expect(
-	"HorseMeshLibrary falls back cleanly when Mesh APIs are disabled",
-	horseMeshLib.Preload(),
-	false
-)
-local fallbackRec = economyLogic.CreateHorseRecord(
-	"fallback_h1",
-	"FallbackPony",
-	"shetland_pony",
-	"chestnut",
-	"white_socks",
-	"pastel_rainbow",
-	1
-)
-local fallbackModel = hbForGeo.BuildHorse(fallbackRec, 88, roblox.CFrame.new(0, 0, 0))
-local fbHoof = fallbackModel:FindFirstChild("FL_Hoof", true)
-expect(
-	"Fallback horse places hooves flush at ground Y=0",
-	fbHoof ~= nil and math.abs(fbHoof.CFrame.Y - fbHoof.Size.X * 0.5) < 0.01,
-	true
-)
-horseMeshLib.ResetForTests()
+testGroundLayers()
 
 print(
 	string.format("Regression checks complete: %d passed, %d failed", checks - failures, failures)

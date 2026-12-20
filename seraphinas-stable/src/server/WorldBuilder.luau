@@ -614,6 +614,18 @@ local function buildGroundAndPerimeter(worldFolder: Folder)
 	end
 end
 
+-- Top heights of the flat ground overlays. Surfaces that overlap at the same height flicker as the
+-- camera moves, so each layer sits visibly above the ones it can cross. None of them collide.
+local GROUND_LAYER = {
+	Path = 0.05,
+	TrailLow = 0.06,
+	TrailHigh = 0.11,
+	PlazaCurb = 0.10,
+	PlazaCobble = 0.15,
+	PlazaMedallion = 0.20,
+}
+local PLAZA_PATH_RADIUS = 29.6
+
 local function buildPathSpoke(parent: Instance, p1: Vector3, p2: Vector3, width: number)
 	local diff = p2 - p1
 	local len = diff.Magnitude
@@ -621,16 +633,24 @@ local function buildPathSpoke(parent: Instance, p1: Vector3, p2: Vector3, width:
 		return
 	end
 	local mid = (p1 + p2) * 0.5
-	local cf = CFrame.lookAt(Vector3.new(mid.X, 0.04, mid.Z), Vector3.new(p2.X, 0.04, p2.Z))
+	local cf = CFrame.lookAt(Vector3.new(mid.X, 0, mid.Z), Vector3.new(p2.X, 0, p2.Z))
 	makePart(
 		parent,
 		"PathSpoke",
-		Vector3.new(width, 0.08, len),
+		Vector3.new(width, GROUND_LAYER.Path * 2, len),
 		cf,
 		COLORS.Dirt,
 		Enum.Material.Ground,
 		false
 	)
+end
+
+-- Starts a path under the plaza's curb ring instead of beneath the cobbles
+local function buildPlazaPath(parent: Instance, from: Vector3, to: Vector3, width: number)
+	local direction = (to - from).Unit
+	local along = from:Dot(direction)
+	local reach = math.sqrt(along * along - from:Dot(from) + PLAZA_PATH_RADIUS ^ 2) - along
+	buildPathSpoke(parent, from + direction * reach, to, width)
 end
 
 local function buildPlaza(worldFolder: Folder)
@@ -641,11 +661,11 @@ local function buildPlaza(worldFolder: Folder)
 	plaza.Name = "CentralPlaza"
 	plaza.Parent = worldFolder
 
-	-- Outer stone curb ring (top at Y = 0.06, decorative overlay)
+	-- Outer stone curb ring
 	local curb = makePart(
 		plaza,
 		"CobbleCurb",
-		Vector3.new(0.12, 62, 62),
+		Vector3.new(GROUND_LAYER.PlazaCurb * 2, 62, 62),
 		CFrame.new(origin.X, 0.0, origin.Z) * CFrame.Angles(0, 0, math.rad(90)),
 		COLORS.CobbleBorder,
 		Enum.Material.Cobblestone,
@@ -653,11 +673,11 @@ local function buildPlaza(worldFolder: Folder)
 	)
 	curb.Shape = Enum.PartType.Cylinder
 
-	-- Cobblestone circle (top at Y = 0.08, decorative overlay)
+	-- Cobblestone circle
 	local cobble = makePart(
 		plaza,
 		"CobbleCircle",
-		Vector3.new(0.16, 58, 58),
+		Vector3.new(GROUND_LAYER.PlazaCobble * 2, 58, 58),
 		CFrame.new(origin.X, 0.0, origin.Z) * CFrame.Angles(0, 0, math.rad(90)),
 		COLORS.Cobble,
 		Enum.Material.Cobblestone,
@@ -669,7 +689,7 @@ local function buildPlaza(worldFolder: Folder)
 	local centerPad = makePart(
 		plaza,
 		"CenterMedallion",
-		Vector3.new(0.18, 12, 12),
+		Vector3.new(GROUND_LAYER.PlazaMedallion * 2, 12, 12),
 		CFrame.new(origin.X, 0.0, origin.Z) * CFrame.Angles(0, 0, math.rad(90)),
 		COLORS.Cream,
 		Enum.Material.SmoothPlastic,
@@ -781,14 +801,14 @@ local function buildPlaza(worldFolder: Folder)
 	local adoptionPos = Config.WORLD_POSITIONS.AdoptionBarn
 	local tackPos = Config.WORLD_POSITIONS.TackShop
 	local arenaPos = Config.WORLD_POSITIONS.Arena
-	buildPathSpoke(
+	buildPlazaPath(
 		plaza,
 		Vector3.new(-16, 0, -16),
 		Vector3.new(adoptionPos[1], 0, adoptionPos[3]),
 		8
 	)
-	buildPathSpoke(plaza, Vector3.new(16, 0, -16), Vector3.new(tackPos[1], 0, tackPos[3]), 8)
-	buildPathSpoke(plaza, Vector3.new(0, 0, -24), Vector3.new(arenaPos[1], 0, arenaPos[3] + 35), 11)
+	buildPlazaPath(plaza, Vector3.new(16, 0, -16), Vector3.new(tackPos[1], 0, tackPos[3]), 8)
+	buildPlazaPath(plaza, Vector3.new(0, 0, -24), Vector3.new(arenaPos[1], 0, arenaPos[3] + 35), 11)
 
 	for _, deg in Config.PLOT_ANGLES_DEG do
 		local rad = math.rad(deg)
@@ -798,7 +818,7 @@ local function buildPlaza(worldFolder: Folder)
 			0,
 			math.sin(rad) * (Config.PLOT_RADIUS - 14)
 		)
-		buildPathSpoke(plaza, startPt, endPt, 7)
+		buildPlazaPath(plaza, startPt, endPt, 7)
 	end
 end
 
@@ -1431,7 +1451,7 @@ local function buildArena(worldFolder: Folder)
 			markerModel,
 			"RingAccent",
 			Vector3.new(0.18, 8.6, 8.6),
-			CFrame.new(pos.X, 0.23, pos.Z) * CFrame.Angles(0, 0, math.rad(90)),
+			CFrame.new(pos.X, 0.27, pos.Z) * CFrame.Angles(0, 0, math.rad(90)),
 			markerColor,
 			Enum.Material.SmoothPlastic,
 			false
@@ -1632,12 +1652,14 @@ local function buildTrailBrookAndCoins(worldFolder: Folder)
 		-- Skip flat dirt underneath the bridge deck & ramps so there is no Z-fighting
 		if distFromBridge > 24 then
 			local len = (p1 - p0).Magnitude
+			-- Neighbours overlap at the joints, so alternate segments sit slightly higher
+			local trailTop = if i % 2 == 0 then GROUND_LAYER.TrailLow else GROUND_LAYER.TrailHigh
 			local segCF =
 				CFrame.lookAt(Vector3.new(mid.X, 0.0, mid.Z), Vector3.new(p1.X, 0.0, p1.Z))
 			makePart(
 				trailFolder,
 				"TrailSeg_" .. tostring(i + 1),
-				Vector3.new(16, 0.16, len + 3.5),
+				Vector3.new(16, trailTop * 2, len + 3.5),
 				segCF,
 				COLORS.Dirt,
 				Enum.Material.Ground,
@@ -1871,7 +1893,7 @@ local function buildPersonalPlot(plotsFolder: Folder, plotIndex: number, angleDe
 	local eaveY = 12.5
 	local peakH = 7.2
 
-	-- Cozy timber floor deck (top at Y = 0.08, decorative overlay)
+	-- Cozy timber floor deck
 	makePart(
 		plot,
 		"BarnFloor",
@@ -2219,7 +2241,7 @@ local function buildPersonalPlot(plotsFolder: Folder, plotIndex: number, angleDe
 	makePart(
 		plot,
 		"PaddockGrass",
-		Vector3.new(barnW, 0.08, paddockZEnd - paddockZStart),
+		Vector3.new(barnW, 0.12, paddockZEnd - paddockZStart),
 		baseCF * CFrame.new(0, 0.0, (paddockZStart + paddockZEnd) * 0.5),
 		COLORS.GrassPaddock,
 		Enum.Material.Grass,

@@ -1,1251 +1,705 @@
 --!strict
 
--- Procedural sculpted 3D equine mesh library.
--- Layer A (pure Luau): lofted-spline & closed-shell mesh generators that output
--- unit-normalized ([-0.5, 0.5]^3) closed manifold meshes with smooth area-weighted
--- vertex normals and verified outward CCW winding. Runs headlessly in Lune.
--- Layer B (Roblox runtime): bakes each mesh once via EditableMesh ->
--- CreateDataModelContentAsync -> CreateMeshPartAsync -> em:Destroy() so zero
--- EditableMesh budget is retained and MeshParts replicate natively with LODs.
+-- Anatomical horse sculpt: cross-sections and recipes for every mesh on a horse.
+-- Coordinates are studs at breed scale 1.0 with forward = -Z, up = +Y, right = +X.
 
-local HorseMeshLibrary = {}
+local SculptKit = require(script.Parent.SculptKit)
 
-export type MeshData = {
-	Name: string,
-	Vertices: { Vector3 },
-	Normals: { Vector3 },
-	Triangles: { { number } },
-	MinBounds: Vector3,
-	MaxBounds: Vector3,
-}
+type Surface = SculptKit.Surface
+type Sculpt = SculptKit.Sculpt
 
-type LoftRing = {
-	Center: Vector3,
-	Rx: number,
-	Ry: number,
-	TopPinch: number?,
-	BottomPinch: number?,
-	TopFlat: number?,
-	TopDip: number?,
-	SuperPower: number?,
-	Twist: number?,
-	RidgeAmp: number?,
-	RidgeFreq: number?,
-	BackScale: number?,
-	FrontScale: number?,
-	CapBulge: number?,
-}
+local rad = math.rad
 
-HorseMeshLibrary.MeshNames = {
-	"Body",
-	"Neck",
-	"Head",
-	"Muzzle",
-	"Ear",
-	"FrontUpperLeg",
-	"HindUpperLeg",
-	"LowerLeg",
-	"Hoof",
-	"ManeLock",
-	"Tail",
-	"Horn",
-	"WingFeather",
-	"SaddlePad",
-	"SaddleTree",
-	"FeatherTuft",
-}
-
-local preloaded = false
-local available = false
-local templates: { [string]: BasePart } = {}
-local assetServiceOverride: any = nil
-local contentApiOverride: any = nil
-
-local function signedPow(val: number, p: number): number
-	if val == 0 then
-		return 0
-	end
-	local s = if val < 0 then -1 else 1
-	return s * (math.abs(val) ^ p)
+local function gauss(value: number, centre: number, width: number): number
+	local d = (value - centre) / width
+	return math.exp(-d * d)
 end
 
-local function normalizeMesh(
-	name: string,
-	vertices: { Vector3 },
-	triangles: { { number } }
-): MeshData
-	local minV = Vector3.new(math.huge, math.huge, math.huge)
-	local maxV = Vector3.new(-math.huge, -math.huge, -math.huge)
+-- =============================================================================
+-- Surfaces
+-- =============================================================================
 
-	for _, v in vertices do
-		minV = Vector3.new(math.min(minV.X, v.X), math.min(minV.Y, v.Y), math.min(minV.Z, v.Z))
-		maxV = Vector3.new(math.max(maxV.X, v.X), math.max(maxV.Y, v.Y), math.max(maxV.Z, v.Z))
-	end
+-- Origin: barrel centre. Withers near z = -0.9, dipped back, croup near z = 1.3.
+local BODY: Surface = {
+	Axis = "Z",
+	Rings = {
+		{ -1.98, -0.04, 0.05, 0.05, 0.05 },
+		{ -1.94, -0.04, 0.22, 0.24, 0.22 },
+		{ -1.83, -0.03, 0.45, 0.46, 0.42 },
+		{ -1.64, 0.00, 0.64, 0.62, 0.57 },
+		{ -1.30, 0.04, 0.76, 0.77, 0.65, 1.9, 2.1 },
+		{ -0.95, 0.04, 0.83, 0.83, 0.69, 1.7, 2.1 },
+		{ -0.60, 0.02, 0.80, 0.83, 0.74, 1.8, 2.1 },
+		{ -0.20, 0.00, 0.73, 0.82, 0.78, 2.1, 2.1 },
+		{ 0.25, 0.00, 0.70, 0.79, 0.79, 2.2, 2.1 },
+		{ 0.65, 0.02, 0.73, 0.73, 0.76, 2.2, 2.0 },
+		{ 1.00, 0.06, 0.75, 0.68, 0.73, 2.1, 2.0 },
+		{ 1.35, 0.10, 0.73, 0.65, 0.71, 2.1, 2.0 },
+		{ 1.68, 0.12, 0.63, 0.60, 0.63 },
+		{ 1.92, 0.12, 0.47, 0.50, 0.49 },
+		{ 2.06, 0.10, 0.27, 0.30, 0.29 },
+		{ 2.12, 0.09, 0.05, 0.05, 0.05 },
+	},
+	Bumps = {
+		{ 0.28, -0.26, -1.84, 0.24, 0.05 }, -- pectorals
+		{ 0.62, 0.16, -1.20, 0.34, 0.05 }, -- shoulder blade
+		{ 0.62, 0.36, 0.98, 0.22, 0.035 }, -- point of hip
+	},
+	Shade = function(p: Vector3): number
+		local belly = math.clamp((-p.Y - 0.25) / 0.6, 0, 1)
+		return 1 - 0.20 * belly - 0.05 * gauss(p.Z, -0.78, 0.16) - 0.05 * gauss(p.Z, 0.72, 0.18)
+	end,
+}
 
-	local center = (minV + maxV) * 0.5
-	local rawExtent = maxV - minV
-	local extX = math.max(rawExtent.X, 1e-4)
-	local extY = math.max(rawExtent.Y, 1e-4)
-	local extZ = math.max(rawExtent.Z, 1e-4)
+-- Origin: base-of-neck joint, spine up +Y, throat toward -Z, crest toward +Z
+local NECK: Surface = {
+	Axis = "Y",
+	Rings = {
+		{ -0.62, 0.00, 0.10, 0.10, 0.10 },
+		{ -0.52, 0.00, 0.42, 0.48, 0.34 },
+		{ -0.28, 0.00, 0.74, 0.70, 0.52 },
+		{ 0.02, 0.00, 0.75, 0.72, 0.50, 2, 1.7 },
+		{ 0.35, 0.00, 0.60, 0.64, 0.42, 2, 1.65 },
+		{ 0.70, 0.00, 0.45, 0.54, 0.35, 2, 1.65 },
+		{ 1.05, 0.01, 0.38, 0.47, 0.30, 2, 1.7 },
+		{ 1.38, 0.03, 0.34, 0.41, 0.265, 2, 1.8 },
+		{ 1.62, 0.05, 0.28, 0.33, 0.23 },
+		{ 1.78, 0.06, 0.15, 0.18, 0.14 },
+		{ 1.84, 0.06, 0.04, 0.04, 0.04 },
+	},
+	Shade = function(p: Vector3): number
+		return 1 - 0.12 * math.clamp(-p.Z / 0.5, 0, 1)
+	end,
+}
 
-	local normVerts = table.create(#vertices)
-	local outMin = Vector3.new(math.huge, math.huge, math.huge)
-	local outMax = Vector3.new(-math.huge, -math.huge, -math.huge)
+-- Origin: centre of the skull between the eyes and jaw. Poll at +Z, nose tip at -Z.
+local HEAD: Surface = {
+	Axis = "Z",
+	Rings = {
+		{ -1.26, -0.13, 0.03, 0.03, 0.03 },
+		{ -1.23, -0.12, 0.10, 0.12, 0.12 },
+		{ -1.14, -0.10, 0.165, 0.18, 0.18, 2.2, 2 },
+		{ -1.02, -0.08, 0.195, 0.205, 0.205, 2.3, 2 },
+		{ -0.86, -0.06, 0.20, 0.205, 0.19, 2.4, 2 },
+		{ -0.64, -0.03, 0.23, 0.22, 0.205, 2.4, 1.9 },
+		{ -0.42, 0.00, 0.28, 0.28, 0.255, 2.4, 1.8 },
+		{ -0.22, 0.02, 0.325, 0.36, 0.305, 2.3, 1.8 },
+		{ -0.02, 0.03, 0.35, 0.44, 0.325, 2.1, 1.9 },
+		{ 0.18, 0.02, 0.355, 0.44, 0.31 },
+		{ 0.38, 0.01, 0.31, 0.34, 0.255 },
+		{ 0.53, 0.00, 0.20, 0.21, 0.17 },
+		{ 0.60, 0.00, 0.04, 0.04, 0.04 },
+	},
+	Bumps = {
+		{ 0.27, 0.19, -0.15, 0.11, 0.045 }, -- brow ridge
+		{ 0.30, -0.16, 0.10, 0.20, 0.035 }, -- round jowl
+		{ 0.17, -0.02, -1.10, 0.08, 0.035 }, -- nostril rim
+		{ 0.00, -0.24, -1.12, 0.08, 0.02 }, -- chin
+	},
+	Shade = function(p: Vector3): number
+		local mouth = if p.Z < -0.92
+			then gauss(p.Y, -0.17 - (p.Z + 1.2) * 0.12, 0.028) * 0.45
+			else 0
+		local cheekHollow = 0.12 * gauss(p.Z, -0.45, 0.16) * gauss(p.Y, -0.02, 0.12)
+		return 1 - mouth - cheekHollow - 0.10 * math.clamp(-p.Y / 0.45, 0, 1)
+	end,
+}
 
-	for i, v in vertices do
-		local nv =
-			Vector3.new((v.X - center.X) / extX, (v.Y - center.Y) / extY, (v.Z - center.Z) / extZ)
-		normVerts[i] = nv
-		outMin = Vector3.new(
-			math.min(outMin.X, nv.X),
-			math.min(outMin.Y, nv.Y),
-			math.min(outMin.Z, nv.Z)
-		)
-		outMax = Vector3.new(
-			math.max(outMax.X, nv.X),
-			math.max(outMax.Y, nv.Y),
-			math.max(outMax.Z, nv.Z)
-		)
-	end
+-- Origin: hip joint (elbow height is about y = -0.2)
+local FRONT_UPPER: Surface = {
+	Axis = "Y",
+	Rings = {
+		{ -1.52, 0.00, 0.05, 0.05, 0.05 },
+		{ -1.46, 0.00, 0.12, 0.12, 0.12 },
+		{ -1.34, 0.01, 0.165, 0.15, 0.155 },
+		{ -1.16, 0.00, 0.160, 0.165, 0.150 },
+		{ -0.84, 0.00, 0.205, 0.215, 0.180 },
+		{ -0.48, 0.00, 0.290, 0.320, 0.235 },
+		{ -0.15, -0.02, 0.400, 0.440, 0.265 },
+		{ 0.20, -0.04, 0.460, 0.480, 0.250 },
+		{ 0.52, -0.06, 0.380, 0.420, 0.180 },
+		{ 0.74, -0.08, 0.200, 0.220, 0.090 },
+		{ 0.80, -0.08, 0.040, 0.040, 0.040 },
+	},
+	Shade = function(p: Vector3): number
+		return 1 - 0.12 * math.clamp(-p.Y / 1.3, 0, 1)
+	end,
+}
 
-	-- Accumulate smooth area-weighted vertex normals in normalized mesh space
-	local accum = table.create(#normVerts, Vector3.zero)
-	for _, tri in triangles do
-		local i1, i2, i3 = tri[1], tri[2], tri[3]
-		local p1 = normVerts[i1]
-		local p2 = normVerts[i2]
-		local p3 = normVerts[i3]
-		local faceN = (p2 - p1):Cross(p3 - p1)
-		accum[i1] += faceN
-		accum[i2] += faceN
-		accum[i3] += faceN
-	end
+-- Origin: hip joint. Stifle forward, gaskin sweeping back to the hock.
+local HIND_UPPER: Surface = {
+	Axis = "Y",
+	Rings = {
+		{ -1.26, -0.38, 0.05, 0.05, 0.05 },
+		{ -1.20, -0.38, 0.12, 0.13, 0.11 },
+		{ -1.06, -0.37, 0.155, 0.215, 0.145 },
+		{ -0.90, -0.28, 0.185, 0.225, 0.155 },
+		{ -0.66, -0.14, 0.270, 0.280, 0.205 },
+		{ -0.40, -0.03, 0.410, 0.400, 0.260 },
+		{ -0.10, 0.02, 0.520, 0.540, 0.300 },
+		{ 0.22, 0.00, 0.520, 0.600, 0.285 },
+		{ 0.52, -0.04, 0.400, 0.500, 0.200 },
+		{ 0.74, -0.08, 0.200, 0.240, 0.090 },
+		{ 0.80, -0.08, 0.040, 0.040, 0.040 },
+	},
+	Shade = function(p: Vector3): number
+		return 1 - 0.12 * math.clamp(-p.Y / 1.1, 0, 1)
+	end,
+}
 
-	local normals = table.create(#normVerts)
-	for i, n in accum do
-		local mag = n.Magnitude
-		if mag > 1e-6 then
-			normals[i] = n / mag
-		else
-			normals[i] = Vector3.yAxis
-		end
-	end
-
-	return {
-		Name = name,
-		Vertices = normVerts,
-		Normals = normals,
-		Triangles = triangles,
-		MinBounds = outMin,
-		MaxBounds = outMax,
-	}
+local function cannonShade(p: Vector3): number
+	return 1 - 0.14 * math.clamp((p.Z - 0.03) / 0.12, 0, 1)
 end
 
-local function computeRingFrame(
-	tangent: Vector3,
-	hintUp: Vector3,
-	hintRight: Vector3?
-): (Vector3, Vector3, Vector3)
-	local tMag = tangent.Magnitude
-	local t = if tMag > 1e-6 then tangent / tMag else Vector3.zAxis
+-- Origin: carpus (front knee). The ground is FRONT_KNEE_HEIGHT below.
+local FRONT_LOWER: Surface = {
+	Axis = "Y",
+	Rings = {
+		{ -1.14, 0.12, 0.10, 0.10, 0.10 },
+		{ -1.06, 0.10, 0.135, 0.140, 0.140 },
+		{ -0.97, 0.05, 0.110, 0.135, 0.117 },
+		{ -0.88, 0.01, 0.120, 0.165, 0.130 },
+		{ -0.79, 0.00, 0.130, 0.180, 0.138 },
+		{ -0.64, 0.00, 0.105, 0.145, 0.110 },
+		{ -0.32, 0.00, 0.110, 0.145, 0.112 },
+		{ -0.14, 0.00, 0.155, 0.155, 0.142 },
+		{ 0.02, 0.01, 0.180, 0.160, 0.165 },
+		{ 0.13, 0.01, 0.130, 0.120, 0.125 },
+		{ 0.18, 0.01, 0.040, 0.040, 0.040 },
+	},
+	Shade = cannonShade,
+}
 
-	local r: Vector3
-	local u: Vector3
+-- Origin: hock. The ground is HIND_HOCK_HEIGHT below.
+local HIND_LOWER: Surface = {
+	Axis = "Y",
+	Rings = {
+		{ -1.42, 0.12, 0.10, 0.10, 0.10 },
+		{ -1.34, 0.10, 0.135, 0.140, 0.140 },
+		{ -1.25, 0.05, 0.110, 0.135, 0.117 },
+		{ -1.16, 0.01, 0.120, 0.165, 0.130 },
+		{ -1.07, 0.00, 0.130, 0.180, 0.138 },
+		{ -0.90, 0.00, 0.108, 0.148, 0.110 },
+		{ -0.44, 0.00, 0.112, 0.152, 0.114 },
+		{ -0.18, 0.00, 0.140, 0.170, 0.135 },
+		{ 0.01, 0.00, 0.160, 0.185, 0.146 },
+		{ 0.14, 0.00, 0.110, 0.140, 0.105 },
+		{ 0.21, 0.00, 0.040, 0.050, 0.040 },
+	},
+	Shade = cannonShade,
+}
 
-	if hintRight then
-		local projR = hintRight - t * hintRight:Dot(t)
-		if projR.Magnitude < 1e-4 then
-			projR = hintUp:Cross(t)
+-- Origin: ground directly under the knee or hock
+local HOOF: Surface = {
+	Axis = "Y",
+	Rings = {
+		{ 0.00, 0.14, 0.255, 0.200, 0.225, 2, 2.4 },
+		{ 0.02, 0.14, 0.255, 0.200, 0.225, 2, 2.4 },
+		{ 0.15, 0.12, 0.205, 0.185, 0.195, 2, 2.2 },
+		{ 0.24, 0.11, 0.170, 0.175, 0.170 },
+		{ 0.27, 0.11, 0.155, 0.160, 0.155 },
+		{ 0.29, 0.11, 0.080, 0.080, 0.080 },
+	},
+	Shade = function(p: Vector3): number
+		return 0.82 + 0.18 * math.clamp(p.Y / 0.27, 0, 1) + 0.05 * math.sin(p.Y * 90)
+	end,
+}
+
+-- =============================================================================
+-- Recipes
+-- =============================================================================
+
+local MANE_LOCKS = 9
+local MANE_TILT = rad(40)
+
+local function buildManeLock(index: number): (Sculpt) -> ()
+	return function(sculpt: Sculpt)
+		local t = (index - 1) / (MANE_LOCKS - 1)
+		local root = 1.62 - t * 1.66
+		local length = 0.98 - 0.34 * t * t + (if index % 2 == 0 then 0.07 else 0)
+		local crest = SculptKit.Interpolate(NECK.Rings, root, 4, 0)
+			- SculptKit.Interpolate(NECK.Rings, root, 2, 0)
+		local path = {
+			{ root + 0.05, rad(-112), 0.06, 0.03 },
+			{ root + 0.02, rad(-88), 0.14, 0.085 },
+		}
+		-- Gravity pulls each lock straight down while the neck itself leans forward
+		for i, f in { 0.22, 0.45, 0.68, 0.88, 1.0 } do
+			local s = f * length
+			local along = root - math.cos(MANE_TILT) * s + math.sin(i * 1.9 + index) * 0.018
+			local u = -crest + math.sin(MANE_TILT) * s
+			table.insert(path, {
+				along,
+				SculptKit.AngleAtHeight(NECK, along, u, 1),
+				({ 0.15, 0.145, 0.12, 0.07, 0.012 })[i],
+				({ 0.085, 0.08, 0.065, 0.04, 0.012 })[i],
+			})
 		end
-		r = projR.Unit
-		u = t:Cross(r).Unit
-	else
-		local refUp = hintUp
-		if math.abs(t:Dot(refUp)) > 0.92 then
-			refUp = Vector3.zAxis
-			if math.abs(t:Dot(refUp)) > 0.92 then
-				refUp = Vector3.xAxis
+		SculptKit.Ribbon(sculpt, NECK, path, 14, 16, 3)
+	end
+end
+
+local function buildEar(outer: boolean): (Sculpt) -> ()
+	-- Curled leaf, open toward -Z. Origin: base of the ear.
+	return function(sculpt: Sculpt)
+		local height = if outer then 0.46 else 0.38
+		local function wall(radiusScale: number, push: number): (number, number) -> Vector3
+			return function(v: number, w: number): Vector3
+				local leaf = math.max(0.06, math.sin(math.pi * (0.24 + 0.76 * v)) ^ 0.75)
+				local radius = 0.115 * leaf * radiusScale
+				local wrap = rad(125 - 45 * v)
+				local a = (w * 2 - 1) * wrap
+				return Vector3.new(
+					math.sin(a) * radius,
+					v * height + (if outer then 0 else 0.03),
+					math.cos(a) * radius * 0.9 + push - 0.05 * v * v
+				)
 			end
 		end
-		r = refUp:Cross(t).Unit
-		u = t:Cross(r).Unit
+		local skin, lining = if outer then 1.0 else 0.80, if outer then 0.82 else 0.70
+		SculptKit.Sheet(sculpt, 8, 9, wall(skin, 0), wall(lining, if outer then -0.008 else -0.012))
 	end
-
-	-- Guarantee right-handed frame (R x U) . T > 0 so CCW side/cap winding is strictly outward
-	if r:Cross(u):Dot(t) < 0 then
-		r = -r
-	end
-
-	return r, u, t
 end
 
-local function sampleLoftProfile(ring: LoftRing, theta: number): (number, number)
-	local power = ring.SuperPower or 2.0
-	local exp = 2.0 / power
-	local twist = ring.Twist or 0
-	local ang = theta + twist
-
-	local c = math.cos(theta)
-	local s = math.sin(theta)
-	local x = signedPow(c, exp) * ring.Rx
-	local y = signedPow(s, exp) * ring.Ry
-
-	local topFactor = math.max(0, s)
-	local botFactor = math.max(0, -s)
-
-	if ring.TopPinch and ring.TopPinch ~= 0 then
-		x *= 1 - ring.TopPinch * (topFactor ^ 1.35)
-	end
-	if ring.BottomPinch and ring.BottomPinch ~= 0 then
-		x *= 1 - ring.BottomPinch * (botFactor ^ 1.35)
-	end
-	if ring.TopFlat and ring.TopFlat ~= 0 then
-		y -= ring.TopFlat * (topFactor ^ 2.1) * ring.Ry
-	end
-	if ring.TopDip and ring.TopDip ~= 0 then
-		local centerWeight = math.max(0, 1 - math.abs(c) * 2.2)
-		y -= ring.TopDip * (topFactor ^ 1.8) * centerWeight * ring.Ry
-	end
-	if ring.FrontScale and s > 0 then
-		y *= 1 + (ring.FrontScale - 1) * topFactor
-	end
-	if ring.BackScale and s < 0 then
-		y *= 1 + (ring.BackScale - 1) * botFactor
-	end
-	if ring.RidgeAmp and ring.RidgeFreq and ring.RidgeAmp ~= 0 then
-		local ripple = 1 + ring.RidgeAmp * math.cos(ang * ring.RidgeFreq)
-		x *= ripple
-		y *= ripple
-	end
-
-	return x, y
-end
-
-local function buildLoftMesh(
-	name: string,
-	rings: { LoftRing },
-	radialSegments: number,
-	hintUp: Vector3,
-	hintRight: Vector3?,
-	flatCaps: boolean?
-): MeshData
-	local ringCount = #rings
-	local n = radialSegments
-	local vertices: { Vector3 } = {}
-	local triangles: { { number } } = {}
-
-	local frames: { { R: Vector3, U: Vector3, T: Vector3 } } = table.create(ringCount)
-	for i = 1, ringCount do
-		local tVec: Vector3
-		if i == 1 then
-			tVec = rings[2].Center - rings[1].Center
-		elseif i == ringCount then
-			tVec = rings[ringCount].Center - rings[ringCount - 1].Center
-		else
-			tVec = rings[i + 1].Center - rings[i - 1].Center
-		end
-		local r, u, t = computeRingFrame(tVec, hintUp, hintRight)
-		frames[i] = { R = r, U = u, T = t }
-	end
-
-	local ringStartIdx: { number } = table.create(ringCount)
-	for i = 1, ringCount do
-		local ring = rings[i]
-		local fr = frames[i]
-		ringStartIdx[i] = #vertices + 1
-		for j = 1, n do
-			local theta = (j - 1) * (math.pi * 2 / n)
-			local xl, yl = sampleLoftProfile(ring, theta)
-			local pos = ring.Center + fr.R * xl + fr.U * yl
-			table.insert(vertices, pos)
+local function buildBodyPatches(spots: { { number } }, lift: number, wobble: number): (Sculpt) -> ()
+	return function(sculpt: Sculpt)
+		for i, s in spots do
+			SculptKit.Patch(sculpt, BODY, s[1], rad(s[2]), s[3], rad(s[4]), lift, wobble, i)
 		end
 	end
-
-	-- Connect adjacent rings with outward CCW side quads
-	for i = 1, ringCount - 1 do
-		local s0 = ringStartIdx[i]
-		local s1 = ringStartIdx[i + 1]
-		for j = 1, n do
-			local jNext = (j % n) + 1
-			local a = s0 + (j - 1)
-			local b = s0 + (jNext - 1)
-			local c = s1 + (jNext - 1)
-			local d = s1 + (j - 1)
-			table.insert(triangles, { a, b, c })
-			table.insert(triangles, { a, c, d })
-		end
-	end
-
-	-- Start cap (outward normal -T)
-	local startBulge = if flatCaps
-		then 0.004
-		else (rings[1].CapBulge or (math.min(rings[1].Rx, rings[1].Ry) * 0.42))
-	local startCenterPos = rings[1].Center - frames[1].T * startBulge
-	table.insert(vertices, startCenterPos)
-	local vStart = #vertices
-	local sFirst = ringStartIdx[1]
-	for j = 1, n do
-		local jNext = (j % n) + 1
-		table.insert(triangles, { vStart, sFirst + (jNext - 1), sFirst + (j - 1) })
-	end
-
-	-- End cap (outward normal +T)
-	local endBulge = if flatCaps
-		then 0.004
-		else (
-			rings[ringCount].CapBulge or (math.min(rings[ringCount].Rx, rings[ringCount].Ry) * 0.42)
-		)
-	local endCenterPos = rings[ringCount].Center + frames[ringCount].T * endBulge
-	table.insert(vertices, endCenterPos)
-	local vEnd = #vertices
-	local sLast = ringStartIdx[ringCount]
-	for j = 1, n do
-		local jNext = (j % n) + 1
-		table.insert(triangles, { vEnd, sLast + (j - 1), sLast + (jNext - 1) })
-	end
-
-	return normalizeMesh(name, vertices, triangles)
 end
 
-local function buildClosedShellMesh(
-	name: string,
-	rows: number,
-	cols: number,
-	outerGrid: { { Vector3 } },
-	innerGrid: { { Vector3 } }
-): MeshData
-	local vertices: { Vector3 } = {}
-	local triangles: { { number } } = {}
-
-	local outerIdx: { { number } } = table.create(rows)
-	local innerIdx: { { number } } = table.create(rows)
-
-	for r = 1, rows do
-		outerIdx[r] = table.create(cols)
-		innerIdx[r] = table.create(cols)
-		for c = 1, cols do
-			table.insert(vertices, outerGrid[r][c])
-			outerIdx[r][c] = #vertices
-		end
-	end
-	for r = 1, rows do
-		for c = 1, cols do
-			table.insert(vertices, innerGrid[r][c])
-			innerIdx[r][c] = #vertices
-		end
-	end
-
-	-- Outer surface (+Y outward when row=+Z, col=+X)
-	for r = 1, rows - 1 do
-		for c = 1, cols - 1 do
-			local a = outerIdx[r][c]
-			local b = outerIdx[r + 1][c]
-			local cc = outerIdx[r + 1][c + 1]
-			local d = outerIdx[r][c + 1]
-			table.insert(triangles, { a, b, cc })
-			table.insert(triangles, { a, cc, d })
-		end
-	end
-
-	-- Inner surface (reversed winding so normals face inward/down)
-	for r = 1, rows - 1 do
-		for c = 1, cols - 1 do
-			local a = innerIdx[r][c]
-			local b = innerIdx[r + 1][c]
-			local cc = innerIdx[r + 1][c + 1]
-			local d = innerIdx[r][c + 1]
-			table.insert(triangles, { a, cc, b })
-			table.insert(triangles, { a, d, cc })
-		end
-	end
-
-	-- Front rim (r = 1, outward -Z)
-	for c = 1, cols - 1 do
-		local o0 = outerIdx[1][c]
-		local o1 = outerIdx[1][c + 1]
-		local i0 = innerIdx[1][c]
-		local i1 = innerIdx[1][c + 1]
-		table.insert(triangles, { o0, o1, i1 })
-		table.insert(triangles, { o0, i1, i0 })
-	end
-
-	-- Back rim (r = rows, outward +Z)
-	for c = 1, cols - 1 do
-		local o0 = outerIdx[rows][c]
-		local o1 = outerIdx[rows][c + 1]
-		local i0 = innerIdx[rows][c]
-		local i1 = innerIdx[rows][c + 1]
-		table.insert(triangles, { o1, o0, i0 })
-		table.insert(triangles, { o1, i0, i1 })
-	end
-
-	-- Left rim (c = 1, outward -X)
-	for r = 1, rows - 1 do
-		local o0 = outerIdx[r][1]
-		local o1 = outerIdx[r + 1][1]
-		local i0 = innerIdx[r][1]
-		local i1 = innerIdx[r + 1][1]
-		table.insert(triangles, { o0, i0, i1 })
-		table.insert(triangles, { o0, i1, o1 })
-	end
-
-	-- Right rim (c = cols, outward +X)
-	for r = 1, rows - 1 do
-		local o0 = outerIdx[r][cols]
-		local o1 = outerIdx[r + 1][cols]
-		local i0 = innerIdx[r][cols]
-		local i1 = innerIdx[r + 1][cols]
-		table.insert(triangles, { o0, o1, i1 })
-		table.insert(triangles, { o0, i1, i0 })
-	end
-
-	return normalizeMesh(name, vertices, triangles)
-end
-
--- =============================================================================
--- 16 Anatomically Sculpted Equine Mesh Recipes
--- Coordinate conventions: forward = -Z, up = +Y, right = +X
--- =============================================================================
-
-local function buildBodyMesh(): MeshData
-	local rings: { LoftRing } = {
-		{
-			Center = Vector3.new(0, 0.00, -0.50),
-			Rx = 0.14,
-			Ry = 0.16,
-			BottomPinch = 0.22,
-			CapBulge = 0.06,
-		},
-		{ Center = Vector3.new(0, 0.01, -0.44), Rx = 0.31, Ry = 0.30, BottomPinch = 0.18 },
-		{
-			Center = Vector3.new(0, 0.02, -0.35),
-			Rx = 0.42,
-			Ry = 0.38,
-			BottomPinch = 0.16,
-			TopPinch = 0.12,
-		},
-		{
-			Center = Vector3.new(0, 0.05, -0.26),
-			Rx = 0.46,
-			Ry = 0.42,
-			TopPinch = 0.22,
-			BottomPinch = 0.12,
-			SuperPower = 2.15,
-		},
-		{
-			Center = Vector3.new(0, 0.08, -0.17),
-			Rx = 0.47,
-			Ry = 0.45,
-			TopPinch = 0.30,
-			BottomPinch = 0.08,
-			SuperPower = 2.15,
-		},
-		{
-			Center = Vector3.new(0, 0.06, -0.08),
-			Rx = 0.49,
-			Ry = 0.45,
-			TopPinch = 0.18,
-			TopFlat = 0.06,
-			SuperPower = 2.20,
-		},
-		{
-			Center = Vector3.new(0, 0.01, 0.02),
-			Rx = 0.50,
-			Ry = 0.44,
-			TopFlat = 0.10,
-			TopDip = 0.06,
-			SuperPower = 2.22,
-		},
-		{
-			Center = Vector3.new(0, 0.01, 0.12),
-			Rx = 0.48,
-			Ry = 0.42,
-			TopFlat = 0.10,
-			TopDip = 0.08,
-			SuperPower = 2.15,
-		},
-		{
-			Center = Vector3.new(0, 0.04, 0.21),
-			Rx = 0.43,
-			Ry = 0.37,
-			TopFlat = 0.08,
-			TopDip = 0.09,
-			BottomPinch = 0.08,
-		},
-		{
-			Center = Vector3.new(0, 0.07, 0.30),
-			Rx = 0.47,
-			Ry = 0.41,
-			TopFlat = 0.08,
-			TopDip = 0.12,
-			SuperPower = 2.15,
-		},
-		{
-			Center = Vector3.new(0, 0.08, 0.38),
-			Rx = 0.46,
-			Ry = 0.40,
-			TopDip = 0.11,
-			SuperPower = 2.10,
-		},
-		{ Center = Vector3.new(0, 0.05, 0.45), Rx = 0.38, Ry = 0.33, TopDip = 0.08 },
-		{ Center = Vector3.new(0, 0.01, 0.50), Rx = 0.24, Ry = 0.21, CapBulge = 0.06 },
-	}
-	return buildLoftMesh("Body", rings, 16, Vector3.yAxis, nil, false)
-end
-
-local function buildNeckMesh(): MeshData
-	-- Spine runs along +Y (base at chest -0.50 up to poll +0.50), arched crest on +Z (+U), throat on -Z (-U)
-	local rings: { LoftRing } = {
-		{
-			Center = Vector3.new(0, -0.50, 0.08),
-			Rx = 0.38,
-			Ry = 0.42,
-			FrontScale = 1.08,
-			CapBulge = 0.08,
-		},
-		{ Center = Vector3.new(0, -0.38, 0.05), Rx = 0.37, Ry = 0.44, BackScale = 1.06 },
-		{
-			Center = Vector3.new(0, -0.24, 0.02),
-			Rx = 0.35,
-			Ry = 0.44,
-			FrontScale = 1.12,
-			TopPinch = 0.10,
-		},
-		{
-			Center = Vector3.new(0, -0.10, -0.01),
-			Rx = 0.33,
-			Ry = 0.42,
-			FrontScale = 1.16,
-			TopPinch = 0.16,
-		},
-		{
-			Center = Vector3.new(0, 0.04, -0.02),
-			Rx = 0.30,
-			Ry = 0.38,
-			FrontScale = 1.18,
-			TopPinch = 0.20,
-		},
-		{
-			Center = Vector3.new(0, 0.18, -0.02),
-			Rx = 0.27,
-			Ry = 0.34,
-			FrontScale = 1.16,
-			TopPinch = 0.22,
-		},
-		{
-			Center = Vector3.new(0, 0.31, 0.00),
-			Rx = 0.24,
-			Ry = 0.30,
-			FrontScale = 1.10,
-			TopPinch = 0.20,
-		},
-		{
-			Center = Vector3.new(0, 0.42, 0.04),
-			Rx = 0.21,
-			Ry = 0.25,
-			TopPinch = 0.16,
-		},
-		{ Center = Vector3.new(0, 0.50, 0.08), Rx = 0.17, Ry = 0.19, CapBulge = 0.05 },
-	}
-	return buildLoftMesh("Neck", rings, 14, Vector3.zAxis, nil, false)
-end
-
-local function buildHeadMesh(): MeshData
-	-- Spine runs from poll/cranium (+0.50) forward toward nasal bridge tip (-0.50); +U = +Y (up)
-	local rings: { LoftRing } = {
-		{ Center = Vector3.new(0, 0.14, 0.48), Rx = 0.22, Ry = 0.20, CapBulge = 0.07 },
-		{
-			Center = Vector3.new(0, 0.10, 0.38),
-			Rx = 0.36,
-			Ry = 0.34,
-			TopFlat = 0.08,
-			BottomPinch = 0.10,
-		},
-		{
-			Center = Vector3.new(0, 0.02, 0.25),
-			Rx = 0.44,
-			Ry = 0.45,
-			FrontScale = 1.04,
-			BackScale = 1.24,
-			BottomPinch = 0.14,
-			SuperPower = 2.1,
-		},
-		{
-			Center = Vector3.new(0, -0.02, 0.12),
-			Rx = 0.45,
-			Ry = 0.42,
-			BackScale = 1.18,
-			TopFlat = 0.10,
-			BottomPinch = 0.18,
-		},
-		{
-			Center = Vector3.new(0, -0.01, -0.01),
-			Rx = 0.39,
-			Ry = 0.34,
-			TopFlat = 0.14,
-			BottomPinch = 0.22,
-		},
-		{
-			Center = Vector3.new(0, -0.01, -0.14),
-			Rx = 0.32,
-			Ry = 0.27,
-			TopFlat = 0.14,
-			BottomPinch = 0.20,
-		},
-		{
-			Center = Vector3.new(0, -0.03, -0.27),
-			Rx = 0.27,
-			Ry = 0.23,
-			TopFlat = 0.10,
-			BottomPinch = 0.16,
-		},
-		{
-			Center = Vector3.new(0, -0.05, -0.39),
-			Rx = 0.24,
-			Ry = 0.21,
-			BottomPinch = 0.12,
-		},
-		{ Center = Vector3.new(0, -0.07, -0.49), Rx = 0.21, Ry = 0.19, CapBulge = 0.04 },
-	}
-	return buildLoftMesh("Head", rings, 14, Vector3.yAxis, nil, false)
-end
-
-local function buildMuzzleMesh(): MeshData
-	-- Continues smoothly off front of head (+0.50) down to soft snout & chin (-0.50); +U = +Y (up)
-	local rings: { LoftRing } = {
-		{ Center = Vector3.new(0, 0.02, 0.48), Rx = 0.36, Ry = 0.36, CapBulge = 0.06 },
-		{ Center = Vector3.new(0, 0.01, 0.30), Rx = 0.40, Ry = 0.40, SuperPower = 2.15 },
-		{ Center = Vector3.new(0, 0.00, 0.10), Rx = 0.44, Ry = 0.42, SuperPower = 2.2 },
-		{
-			Center = Vector3.new(0, -0.01, -0.10),
-			Rx = 0.46,
-			Ry = 0.42,
-			TopFlat = 0.08,
-			BottomPinch = 0.14,
-			SuperPower = 2.2,
-		},
-		{
-			Center = Vector3.new(0, -0.03, -0.28),
-			Rx = 0.40,
-			Ry = 0.36,
-			BottomPinch = 0.18,
-		},
-		{
-			Center = Vector3.new(0, -0.05, -0.42),
-			Rx = 0.28,
-			Ry = 0.25,
-			BottomPinch = 0.18,
-		},
-		{ Center = Vector3.new(0, -0.06, -0.50), Rx = 0.14, Ry = 0.12, CapBulge = 0.04 },
-	}
-	return buildLoftMesh("Muzzle", rings, 12, Vector3.yAxis, nil, false)
-end
-
-local function buildEarMesh(): MeshData
-	-- Cupped tulip-petal equine ear tapering upward to a soft alert tip; +U = -Z (forward cup)
-	local rings: { LoftRing } = {
-		{ Center = Vector3.new(0, -0.48, 0.06), Rx = 0.28, Ry = 0.22, CapBulge = 0.04 },
-		{ Center = Vector3.new(0, -0.32, 0.05), Rx = 0.36, Ry = 0.28, TopDip = 0.22 },
-		{
-			Center = Vector3.new(0, -0.14, 0.03),
-			Rx = 0.40,
-			Ry = 0.28,
-			TopDip = 0.30,
-			BackScale = 1.15,
-		},
-		{
-			Center = Vector3.new(0, 0.05, 0.01),
-			Rx = 0.36,
-			Ry = 0.24,
-			TopDip = 0.28,
-			BackScale = 1.12,
-		},
-		{ Center = Vector3.new(0, 0.22, -0.01), Rx = 0.26, Ry = 0.18, TopDip = 0.18 },
-		{ Center = Vector3.new(0, 0.36, -0.03), Rx = 0.15, Ry = 0.12 },
-		{ Center = Vector3.new(0, 0.47, -0.05), Rx = 0.06, Ry = 0.05, CapBulge = 0.04 },
-	}
-	return buildLoftMesh("Ear", rings, 10, Vector3.new(0, 0, -1), nil, false)
-end
-
-local function buildFrontUpperLegMesh(): MeshData
-	-- Broad muscular shoulder/forearm tapering smoothly into knee (carpus); +U = -Z (front)
-	local rings: { LoftRing } = {
-		{ Center = Vector3.new(0, 0.48, -0.04), Rx = 0.36, Ry = 0.42, CapBulge = 0.08 },
-		{
-			Center = Vector3.new(0, 0.32, -0.05),
-			Rx = 0.43,
-			Ry = 0.48,
-			FrontScale = 1.10,
-			SuperPower = 2.15,
-		},
-		{ Center = Vector3.new(0, 0.14, -0.02), Rx = 0.40, Ry = 0.44, SuperPower = 2.1 },
-		{ Center = Vector3.new(0, -0.04, 0.00), Rx = 0.34, Ry = 0.36 },
-		{ Center = Vector3.new(0, -0.22, 0.01), Rx = 0.27, Ry = 0.29 },
-		{ Center = Vector3.new(0, -0.36, 0.00), Rx = 0.25, Ry = 0.27 },
-		{ Center = Vector3.new(0, -0.44, -0.01), Rx = 0.28, Ry = 0.30 },
-		{ Center = Vector3.new(0, -0.50, 0.00), Rx = 0.23, Ry = 0.25, CapBulge = 0.04 },
-	}
-	return buildLoftMesh("FrontUpperLeg", rings, 12, Vector3.new(0, 0, -1), nil, false)
-end
-
-local function buildHindUpperLegMesh(): MeshData
-	-- Authentic muscular thigh, forward stifle (-Z), tapering gaskin, backward-swept hock (+Z); +U = -Z (front)
-	local rings: { LoftRing } = {
-		{ Center = Vector3.new(0, 0.48, -0.04), Rx = 0.38, Ry = 0.46, CapBulge = 0.08 },
-		{
-			Center = Vector3.new(0, 0.32, -0.08),
-			Rx = 0.46,
-			Ry = 0.52,
-			BackScale = 1.16,
-			SuperPower = 2.15,
-		},
-		{
-			Center = Vector3.new(0, 0.14, -0.10),
-			Rx = 0.45,
-			Ry = 0.49,
-			FrontScale = 1.16,
-			BackScale = 1.12,
-		},
-		{ Center = Vector3.new(0, -0.04, -0.02), Rx = 0.36, Ry = 0.39, FrontScale = 1.14 },
-		{ Center = Vector3.new(0, -0.20, 0.08), Rx = 0.28, Ry = 0.32 },
-		{ Center = Vector3.new(0, -0.34, 0.18), Rx = 0.24, Ry = 0.30, BackScale = 1.24 },
-		{ Center = Vector3.new(0, -0.44, 0.23), Rx = 0.25, Ry = 0.31, BackScale = 1.30 },
-		{ Center = Vector3.new(0, -0.50, 0.18), Rx = 0.21, Ry = 0.24, CapBulge = 0.04 },
-	}
-	return buildLoftMesh("HindUpperLeg", rings, 12, Vector3.new(0, 0, -1), nil, false)
-end
-
-local function buildLowerLegMesh(): MeshData
-	-- Slender cannon bone with rear tendon (+Z), rounded fetlock bulb, forward-sloping pastern (-Z); +U = -Z
-	local rings: { LoftRing } = {
-		{ Center = Vector3.new(0, 0.48, 0.06), Rx = 0.32, Ry = 0.34, CapBulge = 0.05 },
-		{ Center = Vector3.new(0, 0.34, 0.06), Rx = 0.27, Ry = 0.30, BackScale = 1.12 },
-		{ Center = Vector3.new(0, 0.16, 0.06), Rx = 0.24, Ry = 0.28, BackScale = 1.16 },
-		{ Center = Vector3.new(0, -0.02, 0.06), Rx = 0.24, Ry = 0.28, BackScale = 1.16 },
-		{ Center = Vector3.new(0, -0.16, 0.05), Rx = 0.31, Ry = 0.34, BackScale = 1.24 },
-		{ Center = Vector3.new(0, -0.26, 0.00), Rx = 0.28, Ry = 0.30 },
-		{ Center = Vector3.new(0, -0.37, -0.08), Rx = 0.24, Ry = 0.25 },
-		{ Center = Vector3.new(0, -0.47, -0.14), Rx = 0.27, Ry = 0.28, CapBulge = 0.03 },
-	}
-	return buildLoftMesh("LowerLeg", rings, 12, Vector3.new(0, 0, -1), nil, false)
-end
-
-local function buildHoofMesh(): MeshData
-	-- Conical-oblique hoof capsule flaring outward and forward (-Z) to a flat sole; +U = -Z (toe)
-	local rings: { LoftRing } = {
-		{ Center = Vector3.new(0, 0.48, 0.08), Rx = 0.34, Ry = 0.34, SuperPower = 2.1 },
-		{ Center = Vector3.new(0, 0.26, 0.04), Rx = 0.38, Ry = 0.38, SuperPower = 2.15 },
-		{ Center = Vector3.new(0, 0.00, 0.00), Rx = 0.43, Ry = 0.43, SuperPower = 2.2 },
-		{ Center = Vector3.new(0, -0.26, -0.04), Rx = 0.47, Ry = 0.47, SuperPower = 2.25 },
-		{
-			Center = Vector3.new(0, -0.48, -0.08),
-			Rx = 0.50,
-			Ry = 0.50,
-			BottomPinch = 0.08,
-			SuperPower = 2.3,
-		},
-	}
-	return buildLoftMesh("Hoof", rings, 14, Vector3.new(0, 0, -1), nil, true)
-end
-
-local function buildManeLockMesh(): MeshData
-	-- Flowing S-curved hair lock with gentle longitudinal wave ridges
-	local rings: { LoftRing } = {
-		{ Center = Vector3.new(0, 0.48, -0.04), Rx = 0.28, Ry = 0.30, CapBulge = 0.05 },
-		{
-			Center = Vector3.new(0, 0.32, 0.02),
-			Rx = 0.40,
-			Ry = 0.42,
-			RidgeAmp = 0.08,
-			RidgeFreq = 4,
-		},
-		{
-			Center = Vector3.new(0, 0.14, 0.08),
-			Rx = 0.42,
-			Ry = 0.44,
-			RidgeAmp = 0.09,
-			RidgeFreq = 4,
-		},
-		{
-			Center = Vector3.new(0, -0.06, 0.07),
-			Rx = 0.36,
-			Ry = 0.38,
-			RidgeAmp = 0.08,
-			RidgeFreq = 4,
-		},
-		{
-			Center = Vector3.new(0, -0.26, 0.01),
-			Rx = 0.26,
-			Ry = 0.26,
-			RidgeAmp = 0.06,
-			RidgeFreq = 4,
-		},
-		{ Center = Vector3.new(0, -0.40, -0.04), Rx = 0.15, Ry = 0.15 },
-		{ Center = Vector3.new(0, -0.49, -0.08), Rx = 0.06, Ry = 0.06, CapBulge = 0.03 },
-	}
-	return buildLoftMesh("ManeLock", rings, 10, Vector3.zAxis, Vector3.xAxis, false)
-end
-
-local function buildTailMesh(): MeshData
-	-- Arched equine tail dock cascading down into a lush flowing S-wave plume
-	local rings: { LoftRing } = {
-		{ Center = Vector3.new(0, 0.48, -0.18), Rx = 0.19, Ry = 0.20, CapBulge = 0.05 },
-		{ Center = Vector3.new(0, 0.44, -0.02), Rx = 0.24, Ry = 0.26 },
-		{
-			Center = Vector3.new(0, 0.32, 0.11),
-			Rx = 0.32,
-			Ry = 0.34,
-			RidgeAmp = 0.08,
-			RidgeFreq = 5,
-		},
-		{
-			Center = Vector3.new(0, 0.14, 0.18),
-			Rx = 0.42,
-			Ry = 0.42,
-			RidgeAmp = 0.10,
-			RidgeFreq = 5,
-		},
-		{
-			Center = Vector3.new(0, -0.06, 0.17),
-			Rx = 0.45,
-			Ry = 0.44,
-			RidgeAmp = 0.11,
-			RidgeFreq = 5,
-		},
-		{
-			Center = Vector3.new(0, -0.24, 0.10),
-			Rx = 0.38,
-			Ry = 0.36,
-			RidgeAmp = 0.09,
-			RidgeFreq = 5,
-		},
-		{
-			Center = Vector3.new(0, -0.38, 0.05),
-			Rx = 0.24,
-			Ry = 0.24,
-			RidgeAmp = 0.06,
-			RidgeFreq = 5,
-		},
-		{ Center = Vector3.new(0, -0.49, 0.02), Rx = 0.09, Ry = 0.09, CapBulge = 0.04 },
-	}
-	return buildLoftMesh("Tail", rings, 12, Vector3.zAxis, Vector3.xAxis, false)
-end
-
-local function buildHornMesh(): MeshData
-	-- Tapered conical unicorn horn with 3 continuous helical spiral flutes
-	local count = 14
-	local rings: { LoftRing } = table.create(count)
+-- Even, repeatable scatter over both flanks: { z, angle, radius along, radius angle }
+local function scatter(
+	count: number,
+	z0: number,
+	z1: number,
+	low: number,
+	high: number,
+	size: number
+): { { number } }
+	local spots = table.create(count * 2)
 	for i = 1, count do
-		local t = (i - 1) / (count - 1)
-		local r = math.max(0.035, (1 - t) * 0.42 + 0.025)
-		rings[i] = {
-			Center = Vector3.new(0, -0.48 + t * 0.96, 0),
-			Rx = r,
-			Ry = r,
-			Twist = t * math.pi * 4.5,
-			RidgeAmp = 0.18 * (1 - t * 0.35),
-			RidgeFreq = 3,
-			CapBulge = if i == 1 or i == count then 0.03 else nil,
-		}
+		local u, v = (i * 0.7548777) % 1, (i * 0.5698403) % 1
+		local angle = low + (high - low) * v
+		local radius = size * (0.7 + 0.6 * ((i * 0.3819) % 1))
+		local z = z0 + (z1 - z0) * u
+		table.insert(spots, { z, angle, radius, radius * 76 })
+		table.insert(spots, { z + 0.05, 180 - angle + 6, radius, radius * 76 })
 	end
-	return buildLoftMesh("Horn", rings, 12, Vector3.zAxis, Vector3.xAxis, false)
+	return spots
 end
 
-local function buildWingFeatherMesh(): MeshData
-	-- Smooth cambered flight feather tapering from quill root to rounded tip
-	local rings: { LoftRing } = {
-		{ Center = Vector3.new(0, 0.00, -0.48), Rx = 0.14, Ry = 0.22, CapBulge = 0.04 },
-		{ Center = Vector3.new(0, 0.04, -0.30), Rx = 0.34, Ry = 0.34 },
-		{ Center = Vector3.new(0, 0.06, -0.10), Rx = 0.46, Ry = 0.34 },
-		{ Center = Vector3.new(0, 0.05, 0.12), Rx = 0.48, Ry = 0.30 },
-		{ Center = Vector3.new(0, 0.02, 0.30), Rx = 0.38, Ry = 0.24 },
-		{ Center = Vector3.new(0, -0.02, 0.42), Rx = 0.24, Ry = 0.16 },
-		{ Center = Vector3.new(0, -0.04, 0.49), Rx = 0.10, Ry = 0.09, CapBulge = 0.03 },
-	}
-	return buildLoftMesh("WingFeather", rings, 10, Vector3.yAxis, Vector3.xAxis, false)
-end
-
-local function buildSaddlePadMesh(): MeshData
-	-- Closed thickened curved blanket draping smoothly over the barrel cross-section
-	local rows = 7
-	local cols = 13
-	local outerGrid: { { Vector3 } } = table.create(rows)
-	local innerGrid: { { Vector3 } } = table.create(rows)
-	local thickness = 0.055
-
-	for r = 1, rows do
-		outerGrid[r] = table.create(cols)
-		innerGrid[r] = table.create(cols)
-		local v = (r - 1) / (rows - 1)
-		local z = (v - 0.5) * 1.0
-		-- Subtle withers rise toward front (-Z)
-		local spineLift = math.max(0, 0.5 - v) * 0.08
-		for c = 1, cols do
-			local u = (c - 1) / (cols - 1)
-			local angle = (u - 0.5) * math.rad(154)
-			local ox = math.sin(angle) * 0.50
-			local oy = math.cos(angle) * 0.48 + spineLift
-			local nx = math.sin(angle)
-			local ny = math.cos(angle)
-			outerGrid[r][c] = Vector3.new(ox, oy, z)
-			innerGrid[r][c] = Vector3.new(ox - nx * thickness, oy - ny * thickness, z)
+local function buildFlap(side: number): (Sculpt) -> ()
+	return function(sculpt: Sculpt)
+		local function at(lift: number): (number, number) -> Vector3
+			return function(v: number, w: number): Vector3
+				local half = 0.34
+					* math.sqrt(math.max(0.02, 1 - math.max(0, (v - 0.55) / 0.46) ^ 2))
+				local along = -0.10 - 0.10 * v + (w * 2 - 1) * half
+				local angle = rad(58 - 66 * v)
+				return SculptKit.Point(
+					BODY,
+					along,
+					if side > 0 then angle else math.pi - angle,
+					lift
+				)
+			end
 		end
+		SculptKit.Sheet(sculpt, 10, 8, at(0.10), at(0.055))
 	end
-
-	return buildClosedShellMesh("SaddlePad", rows, cols, outerGrid, innerGrid)
 end
 
-local function buildSaddleTreeMesh(): MeshData
-	-- Closed thickened English saddle contour: raised pommel (-Z), dipped seat, elevated cantle (+Z)
-	local rows = 9
-	local cols = 11
-	local outerGrid: { { Vector3 } } = table.create(rows)
-	local innerGrid: { { Vector3 } } = table.create(rows)
-	local thickness = 0.075
-
-	for r = 1, rows do
-		outerGrid[r] = table.create(cols)
-		innerGrid[r] = table.create(cols)
-		local v = (r - 1) / (rows - 1) -- 0 = front pommel, 1 = rear cantle
-		local z = (v - 0.5) * 1.0
-		-- Seat curve: high pommel, scooped seat at v=0.45, taller curved cantle at v=1
-		local seatCurve = ((v - 0.46) ^ 2) * 0.85 + (if v > 0.6 then ((v - 0.6) ^ 2) * 0.45 else 0)
-		local widthFactor = 0.72 + 0.28 * math.sin(v * math.pi)
-		for c = 1, cols do
-			local u = (c - 1) / (cols - 1)
-			local angle = (u - 0.5) * math.rad(126)
-			local s = math.sin(angle)
-			local cs = math.cos(angle)
-			local ox = s * 0.48 * widthFactor
-			-- Pommel & cantle stay tallest along spine centerline
-			local endBoost = seatCurve * (0.45 + 0.55 * cs)
-			local oy = cs * 0.34 + endBoost
-			outerGrid[r][c] = Vector3.new(ox, oy, z)
-			innerGrid[r][c] = Vector3.new(ox - s * thickness, oy - cs * thickness, z)
+local function buildStrap(
+	surface: Surface,
+	side: number,
+	points: { { number } },
+	width: number,
+	height: number
+): (Sculpt) -> ()
+	return function(sculpt: Sculpt)
+		local path = table.create(#points)
+		for i, p in points do
+			local angle = rad(p[2])
+			path[i] = { p[1], if side > 0 then angle else math.pi - angle, width, height }
 		end
+		SculptKit.Ribbon(sculpt, surface, path, 18, 8)
 	end
-
-	return buildClosedShellMesh("SaddleTree", rows, cols, outerGrid, innerGrid)
 end
 
-local function buildFeatherTuftMesh(): MeshData
-	-- Sweeping heel feathering lock fanning outward toward the hoof
-	local rings: { LoftRing } = {
-		{ Center = Vector3.new(0, 0.48, -0.10), Rx = 0.20, Ry = 0.20, CapBulge = 0.04 },
-		{
-			Center = Vector3.new(0, 0.28, -0.02),
-			Rx = 0.34,
-			Ry = 0.30,
-			RidgeAmp = 0.10,
-			RidgeFreq = 4,
-		},
-		{
-			Center = Vector3.new(0, 0.04, 0.08),
-			Rx = 0.44,
-			Ry = 0.38,
-			RidgeAmp = 0.12,
-			RidgeFreq = 4,
-		},
-		{
-			Center = Vector3.new(0, -0.22, 0.14),
-			Rx = 0.46,
-			Ry = 0.34,
-			RidgeAmp = 0.12,
-			RidgeFreq = 4,
-		},
-		{ Center = Vector3.new(0, -0.40, 0.14), Rx = 0.32, Ry = 0.22 },
-		{ Center = Vector3.new(0, -0.49, 0.12), Rx = 0.12, Ry = 0.09, CapBulge = 0.03 },
-	}
-	return buildLoftMesh("FeatherTuft", rings, 10, Vector3.zAxis, Vector3.xAxis, false)
+local function drape(
+	surface: Surface,
+	z0: number,
+	z1: number,
+	halfAngle: number,
+	outer: number,
+	inner: number,
+	rows: number,
+	cols: number
+): (Sculpt) -> ()
+	return function(sculpt: Sculpt)
+		local function at(lift: number): (number, number) -> Vector3
+			return function(u: number, v: number): Vector3
+				return SculptKit.Point(
+					surface,
+					z0 + (z1 - z0) * u,
+					rad(90 + halfAngle * (1 - 2 * v)),
+					lift
+				)
+			end
+		end
+		SculptKit.Sheet(sculpt, rows, cols, at(outer), at(inner))
+	end
 end
 
-local BUILDERS: { [string]: () -> MeshData } = {
-	Body = buildBodyMesh,
-	Neck = buildNeckMesh,
-	Head = buildHeadMesh,
-	Muzzle = buildMuzzleMesh,
-	Ear = buildEarMesh,
-	FrontUpperLeg = buildFrontUpperLegMesh,
-	HindUpperLeg = buildHindUpperLegMesh,
-	LowerLeg = buildLowerLegMesh,
-	Hoof = buildHoofMesh,
-	ManeLock = buildManeLockMesh,
-	Tail = buildTailMesh,
-	Horn = buildHornMesh,
-	WingFeather = buildWingFeatherMesh,
-	SaddlePad = buildSaddlePadMesh,
-	SaddleTree = buildSaddleTreeMesh,
-	FeatherTuft = buildFeatherTuftMesh,
+local CHEEK_STRAP = {
+	{ 0.24, 66 },
+	{ 0.17, 22 },
+	{ 0.00, -14 },
+	{ -0.30, -24 },
+	{ -0.62, -20 },
+	{ -0.90, -18 },
 }
 
-function HorseMeshLibrary.BuildMeshData(meshName: string): MeshData
-	local fn = BUILDERS[meshName]
-	if not fn then
-		error("Unknown horse mesh name: " .. tostring(meshName))
-	end
-	return fn()
-end
-
-local function isFinite(n: number): boolean
-	return n == n and n ~= math.huge and n ~= -math.huge
-end
-
-function HorseMeshLibrary.ValidateMeshData(data: MeshData): (boolean, string, number)
-	local vertCount = #data.Vertices
-	local triCount = #data.Triangles
-	if vertCount < 4 then
-		return false, "Too few vertices", 0
-	end
-	if triCount < 4 then
-		return false, "Too few triangles", 0
-	end
-	if #data.Normals ~= vertCount then
-		return false, "Normals count does not match vertices count", 0
-	end
-
-	for i, v in data.Vertices do
-		if not (isFinite(v.X) and isFinite(v.Y) and isFinite(v.Z)) then
-			return false, string.format("Non-finite vertex at index %d", i), 0
-		end
-		if math.abs(v.X) > 0.505 or math.abs(v.Y) > 0.505 or math.abs(v.Z) > 0.505 then
-			return false, string.format("Vertex %d outside unit AABB: %s", i, tostring(v)), 0
-		end
-	end
-
-	for i, n in data.Normals do
-		if not (isFinite(n.X) and isFinite(n.Y) and isFinite(n.Z)) then
-			return false, string.format("Non-finite normal at index %d", i), 0
-		end
-		local mag = n.Magnitude
-		if mag < 0.95 or mag > 1.05 then
-			return false, string.format("Normal %d not unit length (mag=%.4f)", i, mag), 0
-		end
-	end
-
-	local signedVolume6 = 0
-	for i, tri in data.Triangles do
-		local a, b, c = tri[1], tri[2], tri[3]
-		if a < 1 or a > vertCount or b < 1 or b > vertCount or c < 1 or c > vertCount then
-			return false, string.format("Triangle %d has out-of-range index", i), 0
-		end
-		local p0 = data.Vertices[a]
-		local p1 = data.Vertices[b]
-		local p2 = data.Vertices[c]
-		local cross = (p1 - p0):Cross(p2 - p0)
-		if cross.Magnitude * 0.5 <= 1e-9 then
-			return false, string.format("Degenerate triangle at index %d", i), 0
-		end
-		signedVolume6 += p0:Dot(p1:Cross(p2))
-	end
-
-	local signedVolume = signedVolume6 / 6
-	if signedVolume <= 0 then
-		return false,
-			string.format("Inverted or zero signed volume (%.6f)", signedVolume),
-			signedVolume
-	end
-
-	return true, "ok", signedVolume
-end
-
--- =============================================================================
--- Layer B: Roblox EditableMesh -> Static DataModel Content Bake-Then-Destroy
--- =============================================================================
-
-local function getRuntimeApis(): (any, any)
-	local svc = assetServiceOverride
-	if not svc then
-		local ok, found = pcall(function()
-			return game:GetService("AssetService")
-		end)
-		if ok then
-			svc = found
-		end
-	end
-
-	local contentApi = contentApiOverride
-	if not contentApi then
-		-- selene: allow(undefined_variable)
-		local ContentGlobal: any = Content
-		contentApi = ContentGlobal
-	end
-
-	return svc, contentApi
-end
-
-local function bakeMeshToPart(assetService: any, contentApi: any, data: MeshData): BasePart?
-	local okEm, em = pcall(function()
-		return assetService:CreateEditableMesh()
-	end)
-	if not okEm or not em then
-		return nil
-	end
-
-	local okBuild = pcall(function()
-		local vids = table.create(#data.Vertices)
-		for i, v in data.Vertices do
-			vids[i] = em:AddVertex(v)
-		end
-
-		local nids = table.create(#data.Normals)
-		for i, n in data.Normals do
-			nids[i] = em:AddNormal(n)
-		end
-
-		for _, tri in data.Triangles do
-			local i1, i2, i3 = tri[1], tri[2], tri[3]
-			local fid = em:AddTriangle(vids[i1], vids[i2], vids[i3])
-			em:SetFaceNormals(fid, { nids[i1], nids[i2], nids[i3] })
-		end
-
-		if em.RemoveUnused then
-			pcall(function()
-				em:RemoveUnused()
+local recipes: { SculptKit.Recipe } = {
+	{
+		Name = "Body",
+		Build = function(sculpt)
+			SculptKit.Skin(sculpt, BODY, 32, 24)
+		end,
+	},
+	{
+		Name = "Neck",
+		Build = function(sculpt)
+			SculptKit.Skin(sculpt, NECK, 16, 20)
+		end,
+	},
+	{
+		Name = "Head",
+		Build = function(sculpt)
+			SculptKit.Skin(sculpt, HEAD, 28, 22)
+		end,
+	},
+	{
+		Name = "Muzzle",
+		Build = function(sculpt)
+			SculptKit.Band(sculpt, HEAD, -1.255, -0.90, 0.006, 9, 22)
+		end,
+	},
+	{
+		Name = "Orb",
+		Build = function(sculpt)
+			SculptKit.Tube(sculpt, 7, 10, function(v, phi)
+				local a = math.pi * (0.04 + 0.92 * v)
+				return Vector3.new(
+					math.cos(phi) * math.sin(a),
+					math.cos(a),
+					math.sin(phi) * math.sin(a)
+				) * 0.5,
+					1
 			end)
-		end
-	end)
+		end,
+	},
+	{ Name = "Ear", Build = buildEar(true) },
+	{ Name = "EarLining", Build = buildEar(false) },
+	{
+		Name = "FrontUpperLeg",
+		Build = function(sculpt)
+			SculptKit.Skin(sculpt, FRONT_UPPER, 16, 14)
+		end,
+	},
+	{
+		Name = "HindUpperLeg",
+		Build = function(sculpt)
+			SculptKit.Skin(sculpt, HIND_UPPER, 16, 14)
+		end,
+	},
+	{
+		Name = "FrontLowerLeg",
+		Build = function(sculpt)
+			SculptKit.Skin(sculpt, FRONT_LOWER, 17, 12)
+		end,
+	},
+	{
+		Name = "HindLowerLeg",
+		Build = function(sculpt)
+			SculptKit.Skin(sculpt, HIND_LOWER, 17, 12)
+		end,
+	},
+	{
+		Name = "Hoof",
+		Build = function(sculpt)
+			SculptKit.Skin(sculpt, HOOF, 6, 16)
+		end,
+	},
+	{
+		Name = "FrontSock",
+		Build = function(sculpt)
+			SculptKit.Band(sculpt, FRONT_LOWER, -1.13, -0.46, 0.008, 12, 14)
+		end,
+	},
+	{
+		Name = "HindSock",
+		Build = function(sculpt)
+			SculptKit.Band(sculpt, HIND_LOWER, -1.41, -0.60, 0.008, 12, 14)
+		end,
+	},
+	{
+		-- Long hair spilling from the fetlock over the hoof. Origin: ground under the joint.
+		Name = "Feather",
+		Build = function(sculpt)
+			for i = 0, 8 do
+				local a = rad(-20 + i * 27.5)
+				local x, z = math.cos(a), math.sin(a)
+				local drop = if i % 2 == 0 then 0.06 else 0.11
+				SculptKit.Limb(sculpt, {
+					{ x * 0.08, 0.66, z * 0.09 + 0.02, 0.05 },
+					{ x * 0.11, 0.46, z * 0.13 + 0.01, 0.075, 0.07 },
+					{ x * 0.18, 0.24, z * 0.21 - 0.05, 0.080, 0.06 },
+					{ x * 0.24, drop, z * 0.28 - 0.08, 0.012 },
+				}, 5, 6, 2)
+			end
+		end,
+	},
+	{
+		-- Parted fringe falling between the ears onto the forehead
+		Name = "Forelock",
+		Build = function(sculpt)
+			for i, lean in { -14, 10, -2 } do
+				SculptKit.Ribbon(sculpt, HEAD, {
+					{ 0.46, rad(90), 0.08, 0.05 },
+					{ 0.28, rad(90 + lean * 0.5), 0.10, 0.07 },
+					{ 0.04, rad(90 + lean), 0.085, 0.055 },
+					{ -0.20 - i * 0.03, rad(90 + lean * 1.5), 0.05, 0.035 },
+					{ -0.36 - i * 0.04, rad(90 + lean * 1.8), 0.010, 0.010 },
+				}, 9, 10, 2)
+			end
+		end,
+	},
+	{
+		-- Origin: dock of the tail
+		Name = "Tail",
+		Build = function(sculpt)
+			SculptKit.Limb(sculpt, {
+				{ 0, 0.06, -0.16, 0.08 },
+				{ 0, 0.04, 0.06, 0.10 },
+				{ 0, -0.22, 0.24, 0.14, 0.13 },
+				{ 0, -0.70, 0.32, 0.20, 0.17 },
+				{ 0, -1.25, 0.33, 0.22, 0.18 },
+				{ 0, -1.80, 0.28, 0.16, 0.14 },
+				{ 0.02, -2.25, 0.20, 0.02, 0.02 },
+			}, 16, 18, 6)
+		end,
+	},
+	{
+		Name = "TailStrand",
+		Build = function(sculpt)
+			SculptKit.Limb(sculpt, {
+				{ 0, 0.00, 0.08, 0.04 },
+				{ 0.06, -0.26, 0.30, 0.09, 0.07 },
+				{ 0.13, -0.75, 0.39, 0.13, 0.10 },
+				{ 0.15, -1.30, 0.38, 0.12, 0.10 },
+				{ 0.10, -1.78, 0.30, 0.07, 0.06 },
+				{ 0.06, -2.10, 0.22, 0.012, 0.012 },
+			}, 13, 12, 4)
+		end,
+	},
+	{
+		-- Origin: base of the horn
+		Name = "Horn",
+		Build = function(sculpt)
+			SculptKit.Tube(sculpt, 32, 14, function(v, phi)
+				local radius = 0.115 * (1 - v) + 0.008
+				local groove = math.cos((phi + v * math.pi * 7) * 2)
+				radius *= 1 + 0.10 * groove
+				return Vector3.new(math.cos(phi) * radius, v * 1.30 - 0.06, math.sin(phi) * radius),
+					0.88 + 0.12 * groove
+			end)
+		end,
+	},
+	{
+		-- Unit flight feather: quill root at the origin, tip one stud toward +Z
+		Name = "WingFeather",
+		Build = function(sculpt)
+			SculptKit.Tube(sculpt, 6, 6, function(v, phi)
+				local width = 0.5
+					* math.min(1, 0.22 + v * 3)
+					* math.sqrt(math.max(0.004, 1 - v ^ 5))
+				local x = math.cos(phi) * width
+				local camber = 0.10 * math.sin(v * math.pi) - 0.5 * x * x
+				local vane = 0.10 * (1 - 0.6 * v)
+				return Vector3.new(x, camber + math.sin(phi) * vane, v),
+					0.90 + 0.10 * math.cos(x * 34 + v * 22)
+			end)
+		end,
+	},
+	{ Name = "SaddlePad", Build = drape(BODY, -0.66, 0.62, 66, 0.045, 0.012, 10, 17) },
+	{ Name = "SaddlePadTrim", Build = drape(BODY, -0.70, 0.66, 69, 0.034, 0.010, 10, 17) },
+	{
+		-- Raised pommel, scooped seat and high cantle
+		Name = "Saddle",
+		Build = function(sculpt)
+			local function outline(u: number, v: number): (number, number)
+				local edge = math.abs(1 - 2 * v)
+				local waist = 1 - 0.26 * gauss(u, 0.45, 0.22)
+				local z = (-0.48 + 1.02 * u) * (1 - 0.14 * edge * edge)
+				return z, rad(90 + 46 * waist * (1 - 2 * v))
+			end
+			SculptKit.Sheet(sculpt, 13, 13, function(u, v)
+				local z, angle = outline(u, v)
+				local crown = math.cos((v - 0.5) * math.pi)
+				local rise = 0.19 * gauss(u, 0.08, 0.13) + 0.26 * gauss(u, 0.95, 0.15)
+				return SculptKit.Point(BODY, z, angle, 0.105 + (0.05 + rise) * crown)
+			end, function(u, v)
+				local z, angle = outline(u, v)
+				return SculptKit.Point(BODY, z, angle, 0.04)
+			end)
+		end,
+	},
+	{ Name = "SaddleFlapL", Build = buildFlap(-1) },
+	{ Name = "SaddleFlapR", Build = buildFlap(1) },
+	{
+		Name = "Girth",
+		Build = function(sculpt)
+			SculptKit.Band(sculpt, BODY, -0.52, -0.34, 0.028, 4, 28)
+		end,
+	},
+	{
+		Name = "StirrupIron",
+		Build = function(sculpt)
+			SculptKit.Loop(sculpt, 0.14, 0.12, 0.022, 2.8)
+		end,
+	},
+	{
+		Name = "BitRing",
+		Build = function(sculpt)
+			SculptKit.Loop(sculpt, 0.065, 0.065, 0.014, 2)
+		end,
+	},
+	{
+		Name = "Noseband",
+		Build = function(sculpt)
+			SculptKit.Band(sculpt, HEAD, -0.68, -0.60, 0.018, 3, 26)
+		end,
+	},
+	{ Name = "Browband", Build = drape(HEAD, 0.08, 0.15, 62, 0.022, -0.02, 4, 17) },
+	{ Name = "Crownpiece", Build = drape(HEAD, 0.22, 0.29, 34, 0.022, -0.02, 4, 11) },
+	{ Name = "CheekStrapL", Build = buildStrap(HEAD, -1, CHEEK_STRAP, 0.032, 0.018) },
+	{ Name = "CheekStrapR", Build = buildStrap(HEAD, 1, CHEEK_STRAP, 0.032, 0.018) },
+	{
+		Name = "Blaze",
+		Build = function(sculpt)
+			SculptKit.Ribbon(sculpt, HEAD, {
+				{ 0.16, rad(90), 0.02, 0.012 },
+				{ 0.04, rad(90), 0.085, 0.014 },
+				{ -0.22, rad(90), 0.075, 0.014 },
+				{ -0.60, rad(91), 0.060, 0.014 },
+				{ -0.92, rad(88), 0.080, 0.022 },
+				{ -1.08, rad(88), 0.085, 0.022 },
+				{ -1.18, rad(88), 0.03, 0.020 },
+			}, 24, 10)
+		end,
+	},
+	{
+		Name = "PintoPatches",
+		Build = buildBodyPatches({
+			{ -0.98, 28, 0.46, 46 },
+			{ 0.62, 62, 0.50, 44 },
+			{ -0.35, 168, 0.42, 48 },
+			{ 1.10, 128, 0.46, 38 },
+			{ -1.42, 196, 0.30, 34 },
+			{ 0.40, -22, 0.36, 26 },
+		}, 0.010, 0.26),
+	},
+	{
+		Name = "NeckPatch",
+		Build = function(sculpt)
+			SculptKit.Patch(sculpt, NECK, 0.62, rad(176), 0.36, rad(52), 0.010, 0.24, 2)
+			SculptKit.Patch(sculpt, NECK, 0.40, rad(24), 0.30, rad(36), 0.010, 0.24, 5)
+		end,
+	},
+	{
+		Name = "RumpBlanket",
+		Build = buildBodyPatches({ { 1.18, 90, 0.78, 84 } }, 0.010, 0.08),
+	},
+	{
+		Name = "RumpSpots",
+		Build = buildBodyPatches(scatter(15, 0.62, 1.80, 12, 86, 0.085), 0.016, 0.12),
+	},
+	{
+		Name = "Dapples",
+		Build = buildBodyPatches(scatter(20, -1.30, 1.75, -8, 74, 0.13), 0.005, 0.10),
+	},
+	{
+		Name = "StarMarks",
+		Build = buildBodyPatches(scatter(16, 0.1, 1.85, 4, 80, 0.038), 0.014, 0.0),
+	},
+	{
+		Name = "MudSplashes",
+		Build = buildBodyPatches({
+			{ -0.90, -38, 0.26, 20 },
+			{ 0.30, -30, 0.34, 22 },
+			{ 0.92, -14, 0.18, 16 },
+			{ -0.55, 214, 0.32, 22 },
+			{ 0.66, 208, 0.28, 24 },
+			{ 1.30, 190, 0.15, 14 },
+		}, 0.014, 0.34),
+	},
+	{
+		Name = "Collar",
+		Build = function(sculpt)
+			SculptKit.Band(sculpt, NECK, 0.74, 0.86, 0.035, 4, 22)
+		end,
+	},
+	{
+		-- Soft-cornered leather pouch, one stud on each side
+		Name = "Pouch",
+		Build = function(sculpt)
+			SculptKit.Skin(sculpt, {
+				Axis = "Y",
+				Rings = {
+					{ -0.50, 0, 0.10, 0.10, 0.10, 3, 3 },
+					{ -0.47, 0, 0.36, 0.36, 0.34, 4, 4 },
+					{ -0.36, 0, 0.47, 0.47, 0.48, 5, 5 },
+					{ 0.10, 0, 0.50, 0.50, 0.50, 5, 5 },
+					{ 0.38, 0, 0.47, 0.47, 0.42, 5, 5 },
+					{ 0.47, 0, 0.36, 0.36, 0.28, 4, 4 },
+					{ 0.50, 0, 0.10, 0.10, 0.08, 3, 3 },
+				},
+			}, 9, 16)
+		end,
+	},
+	{
+		Name = "MudSock",
+		Build = function(sculpt)
+			SculptKit.Band(sculpt, FRONT_LOWER, -1.12, -0.70, 0.016, 8, 14)
+		end,
+	},
+}
 
-	if not okBuild then
-		pcall(function()
-			em:Destroy()
-		end)
-		return nil
-	end
-
-	local liveContent = contentApi.fromObject(em)
-	local bakedContent: any = nil
-	if assetService.CreateDataModelContentAsync then
-		local okBake, result = pcall(function()
-			return assetService:CreateDataModelContentAsync(liveContent)
-		end)
-		if okBake and result ~= nil then
-			bakedContent = result
-		end
-	end
-
-	local meshContent = if bakedContent ~= nil then bakedContent else liveContent
-	local opts = {
-		CollisionFidelity = Enum.CollisionFidelity.Box,
-		RenderFidelity = Enum.RenderFidelity.Precise,
-		FluidFidelity = Enum.FluidFidelity.UseCollisionGeometry,
-	}
-
-	local okPart, meshPart = pcall(function()
-		return assetService:CreateMeshPartAsync(meshContent, opts)
-	end)
-
-	if not okPart or not meshPart then
-		pcall(function()
-			em:Destroy()
-		end)
-		return nil
-	end
-
-	-- Only destroy EditableMesh when static baked content succeeded so live fallback keeps rendering
-	if bakedContent ~= nil then
-		pcall(function()
-			em:Destroy()
-		end)
-	end
-
-	meshPart.Name = data.Name
-	meshPart.Color = Color3.new(1, 1, 1)
-	meshPart.Material = Enum.Material.SmoothPlastic
-	meshPart.Anchored = false
-	meshPart.CanCollide = false
-	meshPart.Massless = true
-	meshPart.CastShadow = true
-	return meshPart
+for i = 1, MANE_LOCKS do
+	table.insert(recipes, { Name = "ManeLock" .. i, Build = buildManeLock(i) })
 end
 
-function HorseMeshLibrary.Preload(): boolean
-	if preloaded then
-		return available
-	end
-	preloaded = true
-	available = false
-	table.clear(templates)
+local HorseMeshLibrary = SculptKit.CreateLibrary(recipes)
 
-	local assetService, contentApi = getRuntimeApis()
-	if not assetService or not contentApi then
-		return false
-	end
-	if not assetService.CreateEditableMesh or not assetService.CreateMeshPartAsync then
-		return false
-	end
-	if not contentApi.fromObject then
-		return false
-	end
+local Anatomy = {
+	MANE_LOCKS = MANE_LOCKS,
+	-- Standing height of the hip joint at breed scale 1.0
+	HIP_HEIGHT = 2.59,
+	FRONT_KNEE_HEIGHT = 1.22,
+	HIND_HOCK_HEIGHT = 1.50,
+	HIND_HOCK_SETBACK = 0.38,
+}
 
-	-- Probe sequentially starting with Body so at most 1 EditableMesh is ever alive
-	local probeName = HorseMeshLibrary.MeshNames[1]
-	local probeData = HorseMeshLibrary.BuildMeshData(probeName)
-	local probePart = bakeMeshToPart(assetService, contentApi, probeData)
-	if not probePart then
-		return false
-	end
-	templates[probeName] = probePart
-
-	for i = 2, #HorseMeshLibrary.MeshNames do
-		local meshName = HorseMeshLibrary.MeshNames[i]
-		local data = HorseMeshLibrary.BuildMeshData(meshName)
-		local part = bakeMeshToPart(assetService, contentApi, data)
-		if part then
-			templates[meshName] = part
-		end
-	end
-
-	available = true
-	return true
-end
-
-function HorseMeshLibrary.IsAvailable(): boolean
-	return available
-end
-
-function HorseMeshLibrary.CreatePart(
-	meshName: string,
-	name: string,
-	size: Vector3,
-	color: Color3,
-	material: Enum.Material?,
-	parent: Instance
-): BasePart?
-	if not preloaded then
-		HorseMeshLibrary.Preload()
-	end
-	if not available then
-		return nil
-	end
-	local template = templates[meshName]
-	if not template then
-		return nil
-	end
-
-	local part = template:Clone()
-	part.Name = name
-	part.Size = size
-	part.Color = color
-	part.Material = material or Enum.Material.SmoothPlastic
-	part.Anchored = false
-	part.CanCollide = false
-	part.Massless = true
-	part.CastShadow = true
-	part.Parent = parent
-	return part
-end
-
-function HorseMeshLibrary.SetRuntimeOverridesForTests(assetServiceMock: any, contentMock: any)
-	assetServiceOverride = assetServiceMock
-	contentApiOverride = contentMock
-end
-
-function HorseMeshLibrary.ResetForTests()
-	preloaded = false
-	available = false
-	table.clear(templates)
-	assetServiceOverride = nil
-	contentApiOverride = nil
-end
-
-return HorseMeshLibrary
+return {
+	Anatomy = Anatomy,
+	MeshNames = HorseMeshLibrary.MeshNames,
+	BuildMeshData = HorseMeshLibrary.BuildMeshData,
+	ValidateMeshData = SculptKit.Validate,
+	Preload = HorseMeshLibrary.Preload,
+	IsAvailable = HorseMeshLibrary.IsAvailable,
+	Place = HorseMeshLibrary.Place,
+	SetRuntimeOverridesForTests = HorseMeshLibrary.SetRuntimeOverridesForTests,
+	ResetForTests = HorseMeshLibrary.ResetForTests,
+}
