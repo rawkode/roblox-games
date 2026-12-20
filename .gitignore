@@ -8,5 +8,9 @@
 .rokit/
 sourcemap.json
 
+# Nix build outputs
+result
+result-*
+
 # OS files
 .DS_Store
