@@ -31,6 +31,7 @@ end)
 HorseService.Init(remotes, DataService, PlotService, RidingService)
 RidingService.Init(remotes, DataService, HorseService, PlotService)
 CareService.Init(remotes, DataService, HorseService, PlotService)
+DataService.SetContextGetters(nil, nil, CareService.GetDirtyStalls)
 EconomyService.Init(remotes, DataService, HorseService, PlotService, RidingService)
 MonetizationService.Init(remotes, DataService, PlotService)
 

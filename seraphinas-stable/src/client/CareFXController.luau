@@ -1,6 +1,7 @@
 --!strict
 
 local Debris = game:GetService("Debris")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
@@ -21,6 +22,7 @@ export type CareFXPayload = {
 	LeveledUp: boolean?,
 	NewBondLevel: number?,
 	PlayerUserId: number?,
+	Position: { number }?,
 }
 
 local CareFXController = {}
@@ -36,6 +38,7 @@ local ACTION_TITLES: { [string]: string } = {
 	Hurdle = "Jump Cleared!",
 	Adopt = "Welcome Home!",
 	Whistle = "Here I Come!",
+	Muck = "Ew! Phew! Fresh Stall!",
 }
 
 local ACTION_COLORS: { [string]: Color3 } = {
@@ -47,6 +50,7 @@ local ACTION_COLORS: { [string]: Color3 } = {
 	Hurdle = Color3.fromRGB(255, 224, 102),
 	Adopt = Color3.fromRGB(236, 188, 255),
 	Whistle = Color3.fromRGB(182, 228, 255),
+	Muck = Color3.fromRGB(168, 218, 92),
 }
 
 local function findHorseModel(horseId: string?): Model?
@@ -200,6 +204,103 @@ local function handleCareFX(payload: any)
 	end
 
 	local horse = findHorseModel(fx.HorseId)
+
+	-- Handle Muck FX even if the stall is empty or horse is out in the paddock
+	if action == "Muck" then
+		local anchorPart: BasePart? = nil
+		if type(fx.Position) == "table" and #fx.Position >= 3 then
+			local tempAnchor = Instance.new("Part")
+			tempAnchor.Name = "TempMuckFXAnchor"
+			tempAnchor.Size = Vector3.new(1, 1, 1)
+			tempAnchor.Transparency = 1
+			tempAnchor.CanCollide = false
+			tempAnchor.Anchored = true
+			tempAnchor.Position = Vector3.new(fx.Position[1], fx.Position[2], fx.Position[3])
+			tempAnchor.Parent = Workspace
+			Debris:AddItem(tempAnchor, 2.5)
+			anchorPart = tempAnchor
+		elseif horse then
+			local hRoot = horse:FindFirstChild("HumanoidRootPart")
+			anchorPart = if hRoot and hRoot:IsA("BasePart")
+				then hRoot
+				else horse.PrimaryPart or horse:FindFirstChildWhichIsA("BasePart")
+		end
+
+		if anchorPart then
+			local muckAnchor = anchorPart
+			-- Burst 1: yucky brown-green splat
+			spawnBurst(
+				muckAnchor,
+				Vector3.new(0, 0.3, 0),
+				Color3.fromRGB(118, 84, 42),
+				Color3.fromRGB(146, 194, 68),
+				0.55,
+				5,
+				12,
+				26,
+				Vector3.new(0, -14, 0)
+			)
+			-- Burst 2: fresh sparkling clean
+			task.delay(0.25, function()
+				if muckAnchor.Parent then
+					spawnBurst(
+						muckAnchor,
+						Vector3.new(0, 0.8, 0),
+						Color3.fromRGB(255, 244, 152),
+						Color3.fromRGB(168, 242, 198),
+						0.42,
+						4,
+						9,
+						20,
+						Vector3.new(0, 3.5, 0)
+					)
+				end
+			end)
+
+			local rewardParts: { string } = {}
+			if typeof(fx.CoinsEarned) == "number" and fx.CoinsEarned > 0 then
+				table.insert(rewardParts, "+" .. tostring(fx.CoinsEarned) .. " Horseshoes")
+			end
+			if typeof(fx.BondGained) == "number" and fx.BondGained > 0 then
+				table.insert(rewardParts, "+" .. tostring(fx.BondGained) .. " Bond")
+			end
+			spawnFloatingPopup(
+				muckAnchor,
+				ACTION_TITLES.Muck,
+				table.concat(rewardParts, "  "),
+				ACTION_COLORS.Muck,
+				2.6
+			)
+		end
+
+		local localPlayer = Players.LocalPlayer
+		if localPlayer and fx.PlayerUserId == localPlayer.UserId then
+			local char = localPlayer.Character
+			local head = if char then char:FindFirstChild("Head") else nil
+			if head and head:IsA("BasePart") then
+				spawnFloatingPopup(head, "Ew! Yuck! 🤢", nil, Color3.fromRGB(186, 232, 92), 2.0)
+			end
+		end
+
+		if fx.LeveledUp and horse then
+			local hRoot = horse:FindFirstChild("HumanoidRootPart")
+			local hAdornee: BasePart? = if hRoot and hRoot:IsA("BasePart")
+				then hRoot
+				else horse.PrimaryPart or horse:FindFirstChildWhichIsA("BasePart")
+			if hAdornee then
+				local startH = math.max(5.2, hAdornee.Size.Y * 0.72 + 2.8)
+				spawnFloatingPopup(
+					hAdornee,
+					"Bond Level " .. tostring(fx.NewBondLevel or "?") .. "!",
+					"Best Friends Forever!",
+					Color3.fromRGB(255, 224, 96),
+					startH + 1.9
+				)
+			end
+		end
+		return
+	end
+
 	if not horse then
 		return
 	end

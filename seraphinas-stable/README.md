@@ -104,6 +104,7 @@ selene src tests
 - [ ] **First Join & Starter Horse**: Joining for the first time assigns one of the 6 stable plots and prompts you to claim a starter horse (Clover, Maple, or Sunny).
 - [ ] **Stable & Stalls**: Confirm your horse spawns in its stall, moving it between stall and paddock works, and unlocking extra stalls (3–6) deducts coins and opens the stall.
 - [ ] **Care Loop**: Test **Feed**, **Brush**, **Water**, **Hooves** (speed buff), and **Pet**. Verify cooldowns, visual/audio care effects, stat bars updating, and Bond XP / level progression.
+- [ ] **Yucky Stall Muck-Out**: Feed a horse or wait for its stall to get stinky, inspect the lumpy brown pile with rising green stink clouds, buzzing flies, and `"Ew! Stinky Stall!"` sign, hold the `MuckPrompt` to scoop it out with soggy splat audio/FX and an `"Ew! Yuck!"` popup, and confirm the `+25 Horseshoes` reward plus Cleanliness/Happiness/Bond boost.
 - [ ] **Riding & Gaits**: Mount and dismount your horse, cycle through **Walk**, **Trot**, and **Gallop**, jump hurdles in the Arena for coin/bond rewards, and test the **Whistle** and **Teleport Home** actions.
 - [ ] **Trail Coins**: Ride around the meadow trail to collect coins and verify they respawn after the cooldown.
 - [ ] **Adoption Barn**: Visit the Adoption Barn (`-55, 0, -55`), browse realistic and magical breeds (including **Unicorn**, **Pegasus** glide, and **Starlight Alicorn**), customize coat/marking/mane, name the horse, and adopt it.

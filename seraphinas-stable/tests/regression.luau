@@ -359,7 +359,8 @@ expect(
 
 -- 6. Plot capacity: 6 players get plots, 7th returns nil & init.server kicks/releases lock
 services.Lighting = roblox.Instance.new("Lighting")
-services.Workspace = roblox.Instance.new("Workspace")
+local worldWorkspace = roblox.Instance.new("Workspace")
+services.Workspace = worldWorkspace
 local worldBuilder = loadModule(serverNodes.WorldBuilder)
 worldBuilder.BuildWorld()
 
@@ -624,6 +625,129 @@ expect(
 	true
 )
 expect("Owner adoption of Seraphina's Pony costs 0 Horseshoes", ownerData.Coins, 0)
+
+-- 9. Yucky Stall Muck-Out Chore: WorldBuilder props, PlotService visibility toggle,
+-- and CareService non-owner rejection / owner cleanup + idempotent reward.
+local builtPlotsFolder = worldWorkspace:FindFirstChild("StablePlots")
+local plot1 = if builtPlotsFolder then builtPlotsFolder:FindFirstChild("Plot_1") else nil
+local plot1Stall1 = if plot1 and plot1:FindFirstChild("Stalls")
+	then plot1.Stalls:FindFirstChild("Stall_1")
+	else nil
+local muckPile1 = if plot1Stall1 then plot1Stall1:FindFirstChild("MuckPile") else nil
+local muckCore1 = if muckPile1 then muckPile1:FindFirstChild("MuckCore") else nil
+local muckPrompt1 = if muckCore1 then muckCore1:FindFirstChild("MuckPrompt") else nil
+
+expect(
+	"WorldBuilder adds MuckWheelbarrow to plots",
+	plot1 ~= nil and plot1:FindFirstChild("MuckWheelbarrow") ~= nil,
+	true
+)
+expect(
+	"WorldBuilder creates MuckPile with stink, flies, sign, and hold prompt",
+	muckCore1 ~= nil
+		and muckCore1:FindFirstChild("StinkEmitter") ~= nil
+		and muckCore1:FindFirstChild("FliesEmitter") ~= nil
+		and muckCore1:FindFirstChild("StinkSign") ~= nil
+		and muckPrompt1 ~= nil
+		and muckPrompt1.HoldDuration > 0
+		and muckPrompt1:GetAttribute("Action") == "MuckStall",
+	true
+)
+
+local muckOwner = { UserId = 42, Name = "Seraphina", DisplayName = "Seraphina" }
+local muckVisitor = { UserId = 43, Name = "Visitor", DisplayName = "Visitor" }
+plot1:SetAttribute("OwnerUserId", 42)
+plotService.SetStallMucky(plot1, 1, true)
+expect(
+	"PlotService.SetStallMucky(true) enables pile, stink, flies, and prompt",
+	muckCore1.Transparency == 0
+		and muckCore1.StinkEmitter.Enabled == true
+		and muckCore1.FliesEmitter.Enabled == true
+		and muckCore1.StinkSign.Enabled == true
+		and muckPrompt1.Enabled == true,
+	true
+)
+plotService.SetStallMucky(plot1, 1, false)
+expect(
+	"PlotService.SetStallMucky(false) hides pile, stink, flies, and prompt",
+	muckCore1.Transparency == 1
+		and muckCore1.StinkEmitter.Enabled == false
+		and muckCore1.FliesEmitter.Enabled == false
+		and muckCore1.StinkSign.Enabled == false
+		and muckPrompt1.Enabled == false,
+	true
+)
+
+local capturedPromptSignal = makeSignal()
+services.ProximityPromptService = { PromptTriggered = capturedPromptSignal }
+local carePlotStub = {
+	GetPlayerPlot = function(_player: any)
+		return { PlotIndex = 1, Model = plot1 }
+	end,
+	SetStallMucky = plotService.SetStallMucky,
+	GetStallMuckPosition = plotService.GetStallMuckPosition,
+}
+local careHorseStub = {
+	GetHorseModel = function()
+		return nil
+	end,
+	GetHorseData = function()
+		return nil
+	end,
+	GetPlayerHorses = function()
+		return {}
+	end,
+	SetTempAnimState = function() end,
+}
+local muckOwnerData = dataService.LoadPlayer(muckOwner)
+local muckVisitorData = dataService.LoadPlayer(muckVisitor)
+local muckHorse = economyLogic.CreateHorseRecord(
+	"muck_h1",
+	"Clover",
+	"shetland_pony",
+	"chestnut",
+	"solid",
+	"pastel_rainbow",
+	1
+)
+muckHorse.Stats.Cleanliness = 50
+muckHorse.Stats.Happiness = 60
+muckHorse.Stats.BondXP = 0
+muckHorse.Stats.BondLevel = 1
+table.insert(muckOwnerData.Horses, muckHorse)
+
+local careService = loadModule(serverNodes.CareService)
+-- Run Init in a coroutine so the background decay loop's first task.wait(30) yields cleanly
+local initCareCo = coroutine.create(careService.Init)
+assert(coroutine.resume(initCareCo, remotes, dataService, careHorseStub, carePlotStub))
+
+-- Mark stall 1 dirty and test non-owner rejection, owner scoop, and duplicate idempotency
+careService.SetStallDirty(muckOwner, 1, true)
+expect("CareService.SetStallDirty(true) reveals stall muck pile", muckPrompt1.Enabled, true)
+
+local visitorCoinsBefore = muckVisitorData.Coins
+capturedPromptSignal.fn(muckPrompt1, muckVisitor)
+expect("Non-owner triggering MuckPrompt cannot clean stall", muckPrompt1.Enabled, true)
+expect("Non-owner triggering MuckPrompt gains 0 coins", muckVisitorData.Coins, visitorCoinsBefore)
+
+local ownerCoinsBeforeMuck = muckOwnerData.Coins
+capturedPromptSignal.fn(muckPrompt1, muckOwner)
+expect("Owner triggering MuckPrompt cleans stall", muckPrompt1.Enabled, false)
+expect(
+	"Owner triggering MuckPrompt awards +25 Horseshoes",
+	muckOwnerData.Coins,
+	ownerCoinsBeforeMuck + 25
+)
+expect("Mucking stall boosts horse Cleanliness", muckHorse.Stats.Cleanliness, 68)
+expect("Mucking stall boosts horse BondXP", muckHorse.Stats.BondXP, 8)
+
+-- Duplicate trigger on clean stall must not double-award coins
+capturedPromptSignal.fn(muckPrompt1, muckOwner)
+expect(
+	"Duplicate MuckPrompt trigger does not double-award coins",
+	muckOwnerData.Coins,
+	ownerCoinsBeforeMuck + 25
+)
 
 print(
 	string.format("Regression checks complete: %d passed, %d failed", checks - failures, failures)

@@ -42,11 +42,97 @@ local CareService = {}
 local remotesRef: RemoteMap? = nil
 local dataServiceRef: any = nil
 local horseServiceRef: any = nil
-local _plotServiceRef: any = nil
+local plotServiceRef: any = nil
 
 local cooldowns: { [string]: number } = {}
+local dirtyStalls: { [number]: { [number]: boolean } } = {}
+local muckBuildup: { [number]: { [number]: number } } = {}
+local seededFirstMuck: { [number]: boolean } = {}
+local muckMsgIndex = 0
 local limiter = RateLimiter.New()
 local loopsStarted = false
+
+local MUCK_MESSAGES = {
+	"Ewww! You scooped Stall #%d! (+%d Horseshoes)",
+	"Phew! Hold your nose—Stall #%d is sparkling fresh again! (+%d Horseshoes)",
+	"Squish, scoop, done! Stall #%d smells like fresh hay! (+%d Horseshoes)",
+	"Yuck! That was one stinky pile—great job! (+%d Horseshoes)",
+}
+
+local function ensurePlayerStallMap<T>(
+	tbl: { [number]: { [number]: T } },
+	userId: number
+): { [number]: T }
+	local existing = tbl[userId]
+	if existing then
+		return existing
+	end
+	local created: { [number]: T } = {}
+	tbl[userId] = created
+	return created
+end
+
+function CareService.GetDirtyStalls(player: Player): { [number]: boolean }
+	local map = dirtyStalls[player.UserId]
+	if not map then
+		return {}
+	end
+	return table.clone(map)
+end
+
+function CareService.SetStallDirty(player: Player, stallIndex: number, isDirty: boolean)
+	if stallIndex < 1 or stallIndex > Config.MAX_STALLS then
+		return
+	end
+	local map = ensurePlayerStallMap(dirtyStalls, player.UserId)
+	if isDirty then
+		map[stallIndex] = true
+	else
+		map[stallIndex] = nil
+	end
+	if plotServiceRef and plotServiceRef.GetPlayerPlot then
+		local plot = plotServiceRef.GetPlayerPlot(player)
+		if plot and plot.Model and plotServiceRef.SetStallMucky then
+			plotServiceRef.SetStallMucky(plot.Model, stallIndex, isDirty)
+		end
+	end
+end
+
+local function addMuckBuildup(
+	player: Player,
+	stallIndex: number,
+	seconds: number,
+	horseName: string?
+): boolean
+	if stallIndex < 1 or stallIndex > Config.MAX_STALLS then
+		return false
+	end
+	local userId = player.UserId
+	local dMap = dirtyStalls[userId]
+	if dMap and dMap[stallIndex] then
+		return false
+	end
+	local bMap = ensurePlayerStallMap(muckBuildup, userId)
+	local nextAmount = (bMap[stallIndex] or 0) + seconds
+	if nextAmount >= Config.MUCK_BUILDUP_SECONDS then
+		bMap[stallIndex] = 0
+		CareService.SetStallDirty(player, stallIndex, true)
+		local ownerPrefix = if horseName and horseName ~= "" then horseName .. "'s " else ""
+		dataServiceRef.Notify(
+			player,
+			"Pew! "
+				.. ownerPrefix
+				.. string.format(
+					"Stall #%d is getting stinky—time to muck it out! (Ew!)",
+					stallIndex
+				),
+			"warning"
+		)
+		return true
+	end
+	bMap[stallIndex] = nextAmount
+	return false
+end
 
 local function getCooldownKey(userId: number, horseId: string, action: string): string
 	return string.format("%d_%s_%s", userId, horseId, action)
@@ -317,6 +403,10 @@ local function performCareInternal(
 		)
 	end
 
+	if action == "Feed" then
+		addMuckBuildup(player, horseData.StallIndex, Config.MUCK_FEED_BOOST_SECONDS, horseData.Name)
+	end
+
 	dataServiceRef.SyncClient(player)
 end
 
@@ -357,8 +447,138 @@ local function findNearestOwnedHorse(player: Player, origin: Vector3, maxDist: n
 	return bestId
 end
 
+local function findPlotAncestor(instance: Instance?): Model?
+	local current = instance
+	while current do
+		if current:IsA("Model") and current:GetAttribute("OwnerUserId") ~= nil then
+			return current
+		end
+		current = current.Parent
+	end
+	return nil
+end
+
+local function handleMuckPrompt(prompt: ProximityPrompt, player: Player)
+	local userId = player.UserId
+	if not limiter:Check(userId, "MuckStall", 4, 4) then
+		return
+	end
+
+	local rawIndex = prompt:GetAttribute("StallIndex")
+	if type(rawIndex) ~= "number" or rawIndex < 1 or rawIndex > Config.MAX_STALLS then
+		return
+	end
+	local stallIndex = math.floor(rawIndex)
+
+	local plotModel = findPlotAncestor(prompt.Parent)
+	if not plotModel then
+		return
+	end
+	local ownerUserId = plotModel:GetAttribute("OwnerUserId")
+	if ownerUserId ~= userId then
+		dataServiceRef.Notify(
+			player,
+			"Whew! Good thing you don't have to scoop someone else's stall!",
+			"info"
+		)
+		return
+	end
+
+	local dMap = dirtyStalls[userId]
+	if not dMap or not dMap[stallIndex] then
+		return
+	end
+
+	local data = dataServiceRef.GetData(player)
+	if not data then
+		return
+	end
+
+	dMap[stallIndex] = nil
+	local bMap = ensurePlayerStallMap(muckBuildup, userId)
+	bMap[stallIndex] = 0
+	if plotServiceRef and plotServiceRef.SetStallMucky then
+		plotServiceRef.SetStallMucky(plotModel, stallIndex, false)
+	end
+
+	local coinReward = Config.MUCK_REWARD_COINS
+	data.Coins += coinReward
+
+	local targetHorse: any = nil
+	local bondGain = 0
+	local leveledUp = false
+	local newBondLevel = 1
+
+	for _, horse in data.Horses do
+		if horse.StallIndex == stallIndex then
+			targetHorse = horse
+			local prevLevel = CareLogic.CalculateBondLevel(horse.Stats.BondXP)
+			horse.Stats.Cleanliness =
+				clampStat(horse.Stats.Cleanliness + Config.MUCK_REWARD_CLEANLINESS)
+			horse.Stats.Happiness = clampStat(horse.Stats.Happiness + Config.MUCK_REWARD_HAPPINESS)
+			horse.Stats.BondXP += Config.MUCK_REWARD_BOND
+			newBondLevel = CareLogic.CalculateBondLevel(horse.Stats.BondXP)
+			horse.Stats.BondLevel = newBondLevel
+			bondGain = Config.MUCK_REWARD_BOND
+			leveledUp = newBondLevel > prevLevel
+
+			local model = horseServiceRef.GetHorseModel(horse.Id)
+			if model then
+				HorseBuilder.SyncAttributes(model, horse)
+				HorseBuilder.ApplyCareVisuals(model, horse.Stats)
+				HorseBuilder.UpdateOverhead(model, horse)
+			end
+			break
+		end
+	end
+
+	local muckPos: Vector3? = nil
+	if plotServiceRef and plotServiceRef.GetStallMuckPosition then
+		muckPos = plotServiceRef.GetStallMuckPosition(plotModel, stallIndex)
+	end
+	if not muckPos and prompt.Parent and prompt.Parent:IsA("BasePart") then
+		muckPos = prompt.Parent.CFrame.Position
+	end
+
+	dataServiceRef.MarkDirty(player)
+
+	local remotes = remotesRef
+	if remotes then
+		remotes.CareFX:FireAllClients({
+			HorseId = if targetHorse then targetHorse.Id else "",
+			Action = "Muck",
+			CoinsEarned = coinReward,
+			BondGained = bondGain,
+			LeveledUp = leveledUp,
+			NewBondLevel = newBondLevel,
+			PlayerUserId = userId,
+			Position = if muckPos then { muckPos.X, muckPos.Y, muckPos.Z } else nil,
+		})
+	end
+
+	muckMsgIndex = (muckMsgIndex % #MUCK_MESSAGES) + 1
+	dataServiceRef.Notify(
+		player,
+		string.format(MUCK_MESSAGES[muckMsgIndex], stallIndex, coinReward),
+		"success"
+	)
+	if leveledUp and targetHorse then
+		dataServiceRef.Notify(
+			player,
+			string.format("Bond Level %d reached with %s!", newBondLevel, targetHorse.Name),
+			"success"
+		)
+	end
+
+	dataServiceRef.SyncClient(player)
+end
+
 local function handlePromptTriggered(prompt: ProximityPrompt, player: Player)
 	local promptAction = prompt:GetAttribute("Action")
+	if promptAction == "MuckStall" then
+		handleMuckPrompt(prompt, player)
+		return
+	end
 	if promptAction ~= "HayBin" and promptAction ~= "WaterTrough" then
 		return
 	end
@@ -400,13 +620,37 @@ local function startDecayLoop()
 		while true do
 			task.wait(DECAY_INTERVAL_SECONDS)
 			for _, player in Players:GetPlayers() do
+				local userId = player.UserId
 				local data = dataServiceRef.GetData(player)
 				if not data or #data.Horses == 0 then
 					continue
 				end
 
+				local dMap = dirtyStalls[userId]
+				local minutes = DECAY_INTERVAL_SECONDS / 60
+				local extraMult = math.max(0, Config.MUCK_DIRTY_DECAY_MULT - 1)
+
 				for _, horse in data.Horses do
+					local isStallDirty = dMap ~= nil and dMap[horse.StallIndex] == true
 					horse.Stats = CareLogic.ApplyDecay(horse.Stats, DECAY_INTERVAL_SECONDS)
+					if isStallDirty and horse.Location == "stall" and extraMult > 0 then
+						horse.Stats.Cleanliness = clampStat(
+							horse.Stats.Cleanliness
+								- Config.STAT_DECAY_PER_MINUTE.Cleanliness * minutes * extraMult
+						)
+						horse.Stats.Happiness = clampStat(
+							horse.Stats.Happiness
+								- Config.STAT_DECAY_PER_MINUTE.Happiness * minutes * extraMult
+						)
+					elseif not isStallDirty then
+						if not seededFirstMuck[userId] then
+							seededFirstMuck[userId] = true
+							local bMap = ensurePlayerStallMap(muckBuildup, userId)
+							bMap[horse.StallIndex] = Config.MUCK_INITIAL_BUILDUP_SECONDS
+						end
+						addMuckBuildup(player, horse.StallIndex, DECAY_INTERVAL_SECONDS, horse.Name)
+					end
+
 					local model = horseServiceRef.GetHorseModel(horse.Id)
 					if model then
 						HorseBuilder.SyncAttributes(model, horse)
@@ -426,13 +670,17 @@ function CareService.Init(remotes: RemoteMap, dataService: any, horseService: an
 	remotesRef = remotes
 	dataServiceRef = dataService
 	horseServiceRef = horseService
-	_plotServiceRef = plotService
+	plotServiceRef = plotService
 
 	remotes.PerformCare.OnServerEvent:Connect(handlePerformCare)
 	ProximityPromptService.PromptTriggered:Connect(handlePromptTriggered)
 	Players.PlayerRemoving:Connect(function(player: Player)
-		limiter:ClearPlayer(player.UserId)
-		local prefix = tostring(player.UserId) .. "_"
+		local userId = player.UserId
+		limiter:ClearPlayer(userId)
+		dirtyStalls[userId] = nil
+		muckBuildup[userId] = nil
+		seededFirstMuck[userId] = nil
+		local prefix = tostring(userId) .. "_"
 		for key in cooldowns do
 			if string.sub(key, 1, #prefix) == prefix then
 				cooldowns[key] = nil

@@ -94,6 +94,7 @@ local function resetPlotModel(plotModel: Model)
 	for stallIndex = 1, Config.MAX_STALLS do
 		local isLocked = stallIndex > Config.STARTING_STALLS
 		setStallLockedVisual(plotModel, stallIndex, isLocked)
+		PlotService.SetStallMucky(plotModel, stallIndex, false)
 		PlotService.UpdateStallNameplate(
 			plotModel,
 			stallIndex,
@@ -237,6 +238,57 @@ function PlotService.UpdateStallNameplate(plotModel: Model, stallIndex: number, 
 	if label then
 		label.Text = text
 	end
+end
+
+function PlotService.SetStallMucky(plotModel: Model, stallIndex: number, isMucky: boolean)
+	local stall = getStallModel(plotModel, stallIndex)
+	if not stall then
+		return
+	end
+
+	local enabled = isMucky
+	if enabled then
+		local gate = stall:FindFirstChild("LockedGate")
+		if gate and gate:IsA("BasePart") and gate.CanCollide then
+			enabled = false
+		end
+	end
+
+	local muckPile = stall:FindFirstChild("MuckPile")
+	if muckPile then
+		for _, desc in muckPile:GetDescendants() do
+			if desc:IsA("BasePart") then
+				desc.Transparency = if enabled then 0 else 1
+			elseif
+				desc:IsA("ParticleEmitter")
+				or desc:IsA("BillboardGui")
+				or desc:IsA("ProximityPrompt")
+			then
+				(desc :: any).Enabled = enabled
+			end
+		end
+	end
+
+	stall:SetAttribute("IsMucky", enabled)
+end
+
+function PlotService.GetStallMuckPosition(plotModel: Model, stallIndex: number): Vector3?
+	local stall = getStallModel(plotModel, stallIndex)
+	if not stall then
+		return nil
+	end
+	local muckPile = stall:FindFirstChild("MuckPile")
+	if muckPile then
+		local core = muckPile:FindFirstChild("MuckCore")
+		if core and core:IsA("BasePart") then
+			return core.CFrame.Position
+		end
+	end
+	local spawnPoint = stall:FindFirstChild("SpawnPoint")
+	if spawnPoint and spawnPoint:IsA("BasePart") then
+		return spawnPoint.CFrame.Position
+	end
+	return nil
 end
 
 function PlotService.GetStallSpawnCFrame(plotModel: Model, stallIndex: number): CFrame

@@ -1880,6 +1880,120 @@ local function buildPersonalPlot(plotsFolder: Folder, plotIndex: number, angleDe
 		lockLabel.TextColor3 = COLORS.Gold
 		lockLabel.TextScaled = true
 		lockLabel.Parent = lockGui
+
+		-- Yucky MuckPile (hidden until the stall gets stinky)
+		local muckPile = Instance.new("Model")
+		muckPile.Name = "MuckPile"
+		muckPile.Parent = stallModel
+
+		local muckCF = spawnCF * CFrame.new(2.2, 0.08, -2.1)
+		local muckPuddle = makePart(
+			muckPile,
+			"MuckPuddle",
+			Vector3.new(2.6, 0.08, 2.2),
+			muckCF,
+			Color3.fromRGB(82, 66, 36),
+			Enum.Material.Mud,
+			false
+		)
+		muckPuddle.Transparency = 1
+
+		local muckCore = makePart(
+			muckPile,
+			"MuckCore",
+			Vector3.new(1.35, 0.72, 1.35),
+			muckCF * CFrame.new(0, 0.3, 0),
+			Color3.fromRGB(98, 68, 38),
+			Enum.Material.Mud,
+			false
+		)
+		muckCore.Transparency = 1
+		local coreMesh = Instance.new("SpecialMesh")
+		coreMesh.MeshType = Enum.MeshType.Sphere
+		coreMesh.Parent = muckCore
+
+		local lumpOffsets = {
+			{ x = -0.62, y = 0.22, z = -0.35, s = Vector3.new(0.85, 0.52, 0.85), alt = true },
+			{ x = 0.58, y = 0.20, z = -0.28, s = Vector3.new(0.75, 0.46, 0.75), alt = false },
+			{ x = -0.28, y = 0.24, z = 0.54, s = Vector3.new(0.95, 0.56, 0.82), alt = false },
+			{ x = 0.48, y = 0.18, z = 0.45, s = Vector3.new(0.65, 0.42, 0.65), alt = true },
+		}
+		for lumpIdx, lump in lumpOffsets do
+			local lumpPart = makePart(
+				muckPile,
+				"MuckLump_" .. tostring(lumpIdx),
+				lump.s,
+				muckCF * CFrame.new(lump.x, lump.y, lump.z),
+				if lump.alt then Color3.fromRGB(78, 54, 30) else Color3.fromRGB(98, 68, 38),
+				Enum.Material.Mud,
+				false
+			)
+			lumpPart.Transparency = 1
+			local lumpMesh = Instance.new("SpecialMesh")
+			lumpMesh.MeshType = Enum.MeshType.Sphere
+			lumpMesh.Parent = lumpPart
+		end
+
+		local stinkEmitter = Instance.new("ParticleEmitter")
+		stinkEmitter.Name = "StinkEmitter"
+		stinkEmitter.Enabled = false
+		stinkEmitter.Texture = "rbxasset://textures/particles/smoke_main.dds"
+		stinkEmitter.Color =
+			ColorSequence.new(Color3.fromRGB(138, 184, 58), Color3.fromRGB(178, 198, 96))
+		stinkEmitter.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.4),
+			NumberSequenceKeypoint.new(1, 1.3),
+		})
+		stinkEmitter.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.35),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		stinkEmitter.Lifetime = NumberRange.new(1.2, 2.0)
+		stinkEmitter.Speed = NumberRange.new(0.8, 1.6)
+		stinkEmitter.Acceleration = Vector3.new(0, 1.5, 0)
+		stinkEmitter.Rate = 7
+		stinkEmitter.Parent = muckCore
+
+		local fliesEmitter = Instance.new("ParticleEmitter")
+		fliesEmitter.Name = "FliesEmitter"
+		fliesEmitter.Enabled = false
+		fliesEmitter.Color = ColorSequence.new(Color3.fromRGB(36, 32, 26))
+		fliesEmitter.Size = NumberSequence.new(0.14)
+		fliesEmitter.Lifetime = NumberRange.new(0.5, 0.9)
+		fliesEmitter.Speed = NumberRange.new(1.5, 3.0)
+		fliesEmitter.SpreadAngle = Vector2.new(180, 180)
+		fliesEmitter.Rate = 10
+		fliesEmitter.Parent = muckCore
+
+		local stinkSign = Instance.new("BillboardGui")
+		stinkSign.Name = "StinkSign"
+		stinkSign.Enabled = false
+		stinkSign.Adornee = muckCore
+		stinkSign.Size = UDim2.fromOffset(170, 34)
+		stinkSign.StudsOffset = Vector3.new(0, 2.2, 0)
+		stinkSign.AlwaysOnTop = true
+		stinkSign.MaxDistance = 42
+		stinkSign.Parent = muckCore
+
+		local stinkLabel = Instance.new("TextLabel")
+		stinkLabel.Name = "Label"
+		stinkLabel.BackgroundTransparency = 1
+		stinkLabel.Size = UDim2.fromScale(1, 1)
+		stinkLabel.Font = Enum.Font.FredokaOne
+		stinkLabel.Text = "Ew! Stinky Stall!"
+		stinkLabel.TextColor3 = Color3.fromRGB(202, 232, 92)
+		stinkLabel.TextStrokeColor3 = Color3.fromRGB(58, 42, 22)
+		stinkLabel.TextStrokeTransparency = 0.2
+		stinkLabel.TextScaled = true
+		stinkLabel.Parent = stinkSign
+
+		local muckPrompt = addPrompt(muckCore, "Muck Out! (Ew!)", "Stinky Stall Pile", {
+			Action = "MuckStall",
+			StallIndex = stallIndex,
+		})
+		muckPrompt.Name = "MuckPrompt"
+		muckPrompt.HoldDuration = Config.MUCK_HOLD_DURATION
+		muckPrompt.Enabled = false
 	end
 
 	-- Interior stall divider walls between rows (-4.5 and +4.5 along local Z)
@@ -1988,6 +2102,87 @@ local function buildPersonalPlot(plotsFolder: Folder, plotIndex: number, angleDe
 		false
 	)
 	addPrompt(hayBin, "Get Free Hay", "Hay Bin", { Action = "HayBin" })
+
+	-- MuckWheelbarrow + leaning shovel beside HayBin
+	local barrowModel = Instance.new("Model")
+	barrowModel.Name = "MuckWheelbarrow"
+	barrowModel.Parent = plot
+	local barrowCF = baseCF * CFrame.new(-15.5, 0, -22.5) * CFrame.Angles(0, math.rad(18), 0)
+	makePart(
+		barrowModel,
+		"Tub",
+		Vector3.new(2.2, 1.1, 3.0),
+		barrowCF * CFrame.new(0, 1.25, 0),
+		COLORS.BarnTimber,
+		Enum.Material.WoodPlanks
+	)
+	makePart(
+		barrowModel,
+		"TubRim",
+		Vector3.new(2.45, 0.2, 3.25),
+		barrowCF * CFrame.new(0, 1.8, 0),
+		COLORS.BarnDarkWood,
+		Enum.Material.Wood
+	)
+	local wheel = makePart(
+		barrowModel,
+		"Wheel",
+		Vector3.new(0.35, 1.1, 1.1),
+		barrowCF * CFrame.new(0, 0.55, -1.65),
+		COLORS.Iron,
+		Enum.Material.Metal
+	)
+	wheel.Shape = Enum.PartType.Cylinder
+	makePart(
+		barrowModel,
+		"HandleL",
+		Vector3.new(0.22, 0.22, 2.2),
+		barrowCF * CFrame.new(-0.85, 1.05, 2.15),
+		COLORS.BarnDarkWood,
+		Enum.Material.Wood
+	)
+	makePart(
+		barrowModel,
+		"HandleR",
+		Vector3.new(0.22, 0.22, 2.2),
+		barrowCF * CFrame.new(0.85, 1.05, 2.15),
+		COLORS.BarnDarkWood,
+		Enum.Material.Wood
+	)
+	makePart(
+		barrowModel,
+		"LegL",
+		Vector3.new(0.22, 0.85, 0.22),
+		barrowCF * CFrame.new(-0.85, 0.42, 0.9),
+		COLORS.BarnDarkWood,
+		Enum.Material.Wood
+	)
+	makePart(
+		barrowModel,
+		"LegR",
+		Vector3.new(0.22, 0.85, 0.22),
+		barrowCF * CFrame.new(0.85, 0.42, 0.9),
+		COLORS.BarnDarkWood,
+		Enum.Material.Wood
+	)
+	makePart(
+		barrowModel,
+		"ShovelHandle",
+		Vector3.new(0.16, 3.8, 0.16),
+		barrowCF * CFrame.new(1.35, 1.85, 0.2) * CFrame.Angles(0, 0, math.rad(-14)),
+		COLORS.BarnDarkWood,
+		Enum.Material.Wood,
+		false
+	)
+	makePart(
+		barrowModel,
+		"ShovelBlade",
+		Vector3.new(0.85, 1.0, 0.12),
+		barrowCF * CFrame.new(1.75, 0.55, 0.2) * CFrame.Angles(0, 0, math.rad(-14)),
+		COLORS.Iron,
+		Enum.Material.Metal,
+		false
+	)
 
 	-- WaterTrough (front-right)
 	local waterTrough = makePart(

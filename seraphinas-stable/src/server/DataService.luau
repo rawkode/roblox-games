@@ -49,6 +49,7 @@ local DataService = {}
 local remotesRef: RemoteMap? = nil
 local getPlotIndexFn: ((player: Player) -> number?)? = nil
 local getMountedHorseIdFn: ((player: Player) -> string?)? = nil
+local getDirtyStallsFn: ((player: Player) -> { [number]: boolean }?)? = nil
 
 local dataStore: DataStore? = nil
 local dataStoreAvailable = true
@@ -404,16 +405,25 @@ end
 
 function DataService.SetContextGetters(
 	plotIndexGetter: ((player: Player) -> number?)?,
-	mountedHorseIdGetter: ((player: Player) -> string?)?
+	mountedHorseIdGetter: ((player: Player) -> string?)?,
+	dirtyStallsGetter: ((player: Player) -> { [number]: boolean }?)?
 )
-	getPlotIndexFn = plotIndexGetter
-	getMountedHorseIdFn = mountedHorseIdGetter
+	if plotIndexGetter ~= nil then
+		getPlotIndexFn = plotIndexGetter
+	end
+	if mountedHorseIdGetter ~= nil then
+		getMountedHorseIdFn = mountedHorseIdGetter
+	end
+	if dirtyStallsGetter ~= nil then
+		getDirtyStallsFn = dirtyStallsGetter
+	end
 end
 
 function DataService.Init(
 	remotes: RemoteMap,
 	plotIndexGetter: ((player: Player) -> number?)?,
-	mountedHorseIdGetter: ((player: Player) -> string?)?
+	mountedHorseIdGetter: ((player: Player) -> string?)?,
+	dirtyStallsGetter: ((player: Player) -> { [number]: boolean }?)?
 )
 	remotesRef = remotes
 	if plotIndexGetter then
@@ -421,6 +431,9 @@ function DataService.Init(
 	end
 	if mountedHorseIdGetter then
 		getMountedHorseIdFn = mountedHorseIdGetter
+	end
+	if dirtyStallsGetter then
+		getDirtyStallsFn = dirtyStallsGetter
 	end
 
 	if initialized then
@@ -632,12 +645,14 @@ function DataService.SyncClient(player: Player, extra: { [string]: any }?)
 
 	local plotIndex: number? = if getPlotIndexFn then getPlotIndexFn(player) else nil
 	local mountedHorseId: string? = if getMountedHorseIdFn then getMountedHorseIdFn(player) else nil
+	local dirtyStalls = if getDirtyStallsFn then getDirtyStallsFn(player) else {}
 
 	local payload: { [string]: any } = {
 		Data = data,
 		PlotIndex = plotIndex,
 		MountedHorseId = mountedHorseId,
 		IsOwner = MonetizationConfig.IsOwner(player),
+		DirtyStalls = dirtyStalls,
 	}
 
 	if extra then

@@ -212,6 +212,15 @@ local function rebuild()
 		if isActive then
 			Theme.CreateBadge(badgesRow, "Active", Theme.WarmGold, Theme.Ink, 4)
 		end
+		if deps.State.IsStallDirty(horse.StallIndex) then
+			Theme.CreateBadge(
+				badgesRow,
+				"Stinky! Muck Out",
+				Color3.fromRGB(122, 152, 56),
+				Theme.White,
+				5
+			)
+		end
 
 		-- Controls row: Rename input + Save + Stall/Paddock toggle + Call + Tack
 		local controlsRow = Instance.new("Frame")
@@ -340,16 +349,20 @@ local function computeRenderKey(data: PlayerData?): string
 		tostring(if storedDeps then storedDeps.State.IsOwner() else false),
 	}
 	for _, h in data.Horses do
+		local dirtyFlag = if storedDeps and storedDeps.State.IsStallDirty(h.StallIndex)
+			then "dirty"
+			else "clean"
 		table.insert(
 			parts,
 			string.format(
-				"%s|%s|%s|%s|%d|%d",
+				"%s|%s|%s|%s|%d|%d|%s",
 				h.Id,
 				h.Name,
 				h.Location,
 				CareLogic.GetMood(h.Stats),
 				h.Stats.BondLevel,
-				h.StallIndex
+				h.StallIndex,
+				dirtyFlag
 			)
 		)
 	end

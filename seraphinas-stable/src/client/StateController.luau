@@ -15,6 +15,7 @@ export type StateSyncPayload = {
 	PlotIndex: number?,
 	MountedHorseId: string?,
 	IsOwner: boolean?,
+	DirtyStalls: { [any]: boolean }?,
 }
 
 type StateListener = (PlayerData?) -> ()
@@ -30,6 +31,7 @@ local currentData: PlayerData? = nil
 local currentPlotIndex: number? = nil
 local currentMountedHorseId: string? = nil
 local currentIsOwner = false
+local currentDirtyStalls: { [number]: boolean } = {}
 local selectedHorseId: string? = nil
 
 local stateListeners: { StateListener } = {}
@@ -132,6 +134,16 @@ function StateController.Init(remotes: RemoteMap)
 		if typeof(sync.IsOwner) == "boolean" then
 			currentIsOwner = sync.IsOwner
 		end
+		if type(sync.DirtyStalls) == "table" then
+			local normalized: { [number]: boolean } = {}
+			for key, val in sync.DirtyStalls do
+				local num = tonumber(key)
+				if num and val == true then
+					normalized[num] = true
+				end
+			end
+			currentDirtyStalls = normalized
+		end
 
 		reconcileSelectedHorse()
 		fireStateChanged()
@@ -193,6 +205,14 @@ end
 
 function StateController.IsOwner(): boolean
 	return currentIsOwner
+end
+
+function StateController.GetDirtyStalls(): { [number]: boolean }
+	return table.clone(currentDirtyStalls)
+end
+
+function StateController.IsStallDirty(stallIndex: number): boolean
+	return currentDirtyStalls[stallIndex] == true
 end
 
 function StateController.GetSelectedHorseId(): string?
