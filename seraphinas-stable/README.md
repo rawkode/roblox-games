@@ -117,8 +117,27 @@ selene src tests
 - **`UpdateAsync` Session Locking & Dirty Tracking**: `SessionDataLogic` + `DataService` wrap saves in a lock envelope (`SESSION_LOCK_TTL = 300s`), block overwrites during transient DataStore outages or active locks on other servers, skip clean autosaves, respect `UpdateAsync` request budgets, and safely release locks on mid-load disconnects.
 - **Live Text Moderation Compliance**: `HorseService.FilterHorseName` strictly falls back to the safe default horse name on live server filtering errors (raw sanitized fallback is Studio-only).
 - **Rate Limiting & Anti-Exploit Checks**: `RateLimiter` protects gameplay and `TextService` remotes from spam; `HurdleCleared` checks valid hurdle IDs, proximity, global spacing, and movement/jump state; `TrailCoins` are tracked per-player with distance validation against `firetouchinterest` exploits.
-- **Physics & Hurdle Clearance**: All 10 breeds' `JumpPower` values (`44–60`) clear the `2.84`-stud arena hurdles under Roblox gravity (`196.2 studs/s²`), thin floor overlays are non-colliding, and stall half-doors swing wide open so horses ride straight out.
+- **Physics & Hurdle Clearance**: All 11 breeds' `JumpPower` values (`44–60`) clear the `2.84`-stud arena hurdles under Roblox gravity (`196.2 studs/s²`), thin floor overlays are non-colliding, and stall half-doors swing wide open so horses ride straight out.
 - **Headless Verification & CI**: `lune run tests/run.luau` executes pure-Luau unit tests plus a full headless E2E gameplay simulation, and `.github/workflows/ci.yml` runs `stylua`, `selene`, `lune`, and `rojo build` on every push and PR.
+
+## Monetization (Developer Products) & Owner Perks
+
+Stall upgrades remain fully earnable with free **Horseshoes** (`250 / 500 / 850 / 1,300`), and players can also open the **Stable Shop** (`Shop` button, `+` on the Horseshoe pill, or the `Instant` buttons in Stable/Tack Shop) for optional instant Robux upgrades:
+
+| Product Key | Name | Reward | Suggested R$ |
+| :--- | :--- | :--- | ---: |
+| `unlock_next_stall` | Instant Next Stall | Unlock the next stall immediately (`+500` Horseshoe fallback if maxed) | 49 |
+| `unlock_all_stalls` | Unlock All 6 Stalls | Open all 6 stalls immediately (`+2,000` Horseshoe fallback if maxed) | 199 |
+| `coins_small` | Horseshoe Pouch (+500) | `+500` Horseshoes | 49 |
+| `coins_medium` | Meadow Coin Chest (+1,500) | `+1,500` Horseshoes | 129 |
+| `coins_large` | Royal Treasury (+4,000) | `+4,000` Horseshoes | 299 |
+| `treat_bundle` | Deluxe Treat Basket | 10 Crisp Apples, 10 Sweet Carrots, 5 Golden Sugar Cubes | 79 |
+| `unlock_all_tack` | Master Tack Collection | Unlock all tack colors & accessories (`+1,200` Horseshoe fallback if owned) | 149 |
+
+- **Configuring live Robux IDs**: Create each Developer Product in **Roblox Creator Hub → Monetization → Developer Products** and paste the numeric IDs into `src/shared/MonetizationConfig.luau`. Products left at `ProductId = 0` stay visible with suggested prices without prompting live purchases.
+- **Receipt Safety**: `src/server/MonetizationService.luau` handles `MarketplaceService.ProcessReceipt` idempotently (recording the last 50 `PurchaseId`s in `PlayerData.ProcessedReceipts`) and rolls back rewards with `NotProcessedYet` if the forced DataStore save fails.
+- **Automatic Owner Bypass**: The game creator (User owner, Group rank 255 owner, any ID listed in `MonetizationConfig.OwnerUserIds`, and local unpublished Studio tests where `CreatorId == 0`) gets all Developer Product upgrades and bundles for **free** without Robux prompts. If publishing under a parent's account, add Seraphina's Roblox UserId to `OwnerUserIds` in `src/shared/MonetizationConfig.luau`.
+- **Seraphina's Exclusive Pony (`seraphinas_pony`)**: An owner-only **Magical** chestnut **Shetland Pony** with a fluffy `pastel_rainbow` mane, tiny royal golden crown with glowing rose-pink gem, rainbow sparkle aura, and free (`0` Horseshoes) adoption exclusively for the owner.
 
 ## Adding Custom Audio
 

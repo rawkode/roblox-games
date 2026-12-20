@@ -23,6 +23,7 @@ local storedDeps: UIDeps? = nil
 
 local stallsSummaryLabel: TextLabel? = nil
 local unlockStallBtn: TextButton? = nil
+local instantUnlockBtn: TextButton? = nil
 local horseListScroll: ScrollingFrame? = nil
 local nameDrafts: { [string]: string } = {}
 local lastRenderKey = ""
@@ -36,11 +37,13 @@ local function rebuild()
 	local list = horseListScroll
 	local summary = stallsSummaryLabel
 	local unlockBtn = unlockStallBtn
+	local instantBtn = instantUnlockBtn
 	if not data or not list or not summary or not unlockBtn then
 		return
 	end
 
 	local horseCount = #data.Horses
+	local isOwner = deps.State.IsOwner()
 	summary.Text = string.format(
 		"Stalls: %d / %d unlocked  •  %d / %d occupied",
 		data.UnlockedStalls,
@@ -53,12 +56,35 @@ local function rebuild()
 	if not nextStall or not cost then
 		unlockBtn.Text = "All Stalls Unlocked"
 		Theme.SetButtonStyle(unlockBtn, Theme.MeadowSage, Theme.White, false)
+		if instantBtn then
+			instantBtn.Visible = false
+		end
 	elseif canUnlock then
-		unlockBtn.Text = string.format("Unlock Stall #%d (%s)", nextStall, Theme.FormatCoins(cost))
+		unlockBtn.Text = string.format("Unlock #%d (%s)", nextStall, Theme.FormatCoins(cost))
 		Theme.SetButtonStyle(unlockBtn, Theme.WarmGold, Theme.Ink, true)
+		if instantBtn then
+			instantBtn.Visible = true
+			instantBtn.Text = if isOwner then "Instant (Free)" else "Instant (R$)"
+			Theme.SetButtonStyle(
+				instantBtn,
+				if isOwner then Theme.SoftRose else Theme.Lavender,
+				Theme.White,
+				true
+			)
+		end
 	else
-		unlockBtn.Text = string.format("Unlock Stall #%d (%s)", nextStall, Theme.FormatCoins(cost))
+		unlockBtn.Text = string.format("Unlock #%d (%s)", nextStall, Theme.FormatCoins(cost))
 		Theme.SetButtonStyle(unlockBtn, Theme.WarmGold, Theme.Ink, false)
+		if instantBtn then
+			instantBtn.Visible = true
+			instantBtn.Text = if isOwner then "Instant (Free)" else "Instant (R$)"
+			Theme.SetButtonStyle(
+				instantBtn,
+				if isOwner then Theme.SoftRose else Theme.Lavender,
+				Theme.White,
+				true
+			)
+		end
 	end
 
 	Theme.ClearChildren(list)
@@ -311,6 +337,7 @@ local function computeRenderKey(data: PlayerData?): string
 		tostring(data.Coins),
 		tostring(data.UnlockedStalls),
 		tostring(data.ActiveHorseId or ""),
+		tostring(if storedDeps then storedDeps.State.IsOwner() else false),
 	}
 	for _, h in data.Horses do
 		table.insert(
@@ -383,14 +410,14 @@ function StableUI.Init(deps: UIDeps)
 		StrokeThickness = 1.5,
 		StrokeTransparency = 0.45,
 		CornerRadius = Theme.RadiusMedium,
-		Size = UDim2.new(1, 0, 0, 50),
+		Size = UDim2.new(1, 0, 0, 56),
 		LayoutOrder = 1,
 	})
 	Theme.AddPadding(topCard, 6, 6, 12, 12)
 
 	local summaryLbl = Instance.new("TextLabel")
 	summaryLbl.BackgroundTransparency = 1
-	summaryLbl.Size = UDim2.new(1, -210, 1, 0)
+	summaryLbl.Size = UDim2.new(1, -304, 1, 0)
 	summaryLbl.Font = Theme.FontHeading
 	summaryLbl.Text = "Stalls: 2 / 6 unlocked"
 	summaryLbl.TextColor3 = Theme.Ink
@@ -400,15 +427,30 @@ function StableUI.Init(deps: UIDeps)
 	summaryLbl.Parent = topCard
 	stallsSummaryLabel = summaryLbl
 
-	local unlockBtn = Theme.CreateButton(topCard, "Unlock Stall", {
+	local btnRow = Instance.new("Frame")
+	btnRow.Name = "StallUnlockButtons"
+	btnRow.BackgroundTransparency = 1
+	btnRow.AnchorPoint = Vector2.new(1, 0.5)
+	btnRow.Position = UDim2.fromScale(1, 0.5)
+	btnRow.Size = UDim2.fromOffset(296, 38)
+	btnRow.Parent = topCard
+
+	local btnRowLayout = Instance.new("UIListLayout")
+	btnRowLayout.FillDirection = Enum.FillDirection.Horizontal
+	btnRowLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
+	btnRowLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	btnRowLayout.Padding = UDim.new(0, 6)
+	btnRowLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	btnRowLayout.Parent = btnRow
+
+	local unlockBtn = Theme.CreateButton(btnRow, "Unlock Stall", {
 		Name = "UnlockStallButton",
 		BackgroundColor3 = Theme.WarmGold,
 		TextColor3 = Theme.Ink,
-		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.fromScale(1, 0.5),
-		Size = UDim2.fromOffset(198, 36),
+		Size = UDim2.fromOffset(162, 36),
 		CornerRadius = Theme.RadiusPill,
-		TextSize = 13,
+		TextSize = 12,
+		LayoutOrder = 1,
 	})
 	unlockBtn.MouseButton1Click:Connect(function()
 		local data: PlayerData? = deps.State.GetData()
@@ -424,6 +466,28 @@ function StableUI.Init(deps: UIDeps)
 		end
 	end)
 	unlockStallBtn = unlockBtn
+
+	local instantBtn = Theme.CreateButton(btnRow, "Instant (R$)", {
+		Name = "InstantUnlockButton",
+		BackgroundColor3 = Theme.Lavender,
+		TextColor3 = Theme.White,
+		Size = UDim2.fromOffset(124, 36),
+		CornerRadius = Theme.RadiusPill,
+		TextSize = 12,
+		LayoutOrder = 2,
+	})
+	instantBtn.MouseButton1Click:Connect(function()
+		local data: PlayerData? = deps.State.GetData()
+		if not data or data.UnlockedStalls >= Config.MAX_STALLS then
+			return
+		end
+		if deps.Remotes.RequestProductPurchase then
+			deps.Remotes.RequestProductPurchase:FireServer({
+				ProductKey = "unlock_next_stall",
+			})
+		end
+	end)
+	instantUnlockBtn = instantBtn
 
 	-- Scrollable horses list
 	local list = Instance.new("ScrollingFrame")

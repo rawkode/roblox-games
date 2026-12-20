@@ -308,6 +308,7 @@ local plotStub = {
 		return { Model = {} }
 	end,
 	UpdateStallNameplate = function() end,
+	UpdateUnlockedStalls = function() end,
 }
 horseService.SpawnSingleHorse = function()
 	return {}
@@ -482,6 +483,147 @@ for index, value in { 0, 100, 100 } do
 		careLogic.GetEffectiveTopSpeed(baseSpeed, horse.Stats)
 	)
 end
+
+-- 8. Monetization: owner bypass, Developer Product prompting, receipt idempotency,
+-- save-failure rollback, and Seraphina's Pony owner exclusivity.
+local promptCalls: { { UserId: number, ProductId: number } } = {}
+local mockMarketplace: { [string]: any } = {
+	PromptProductPurchase = function(_self: any, player: any, productId: number)
+		table.insert(promptCalls, { UserId = player.UserId, ProductId = productId })
+	end,
+	ProcessReceipt = nil,
+}
+services.MarketplaceService = mockMarketplace
+
+local playersById: { [number]: any } = {}
+services.Players.GetPlayerByUserId = function(_self: any, userId: number)
+	return playersById[userId]
+end
+mockGame.CreatorType = roblox.Enum.CreatorType.User
+mockGame.CreatorId = 999
+
+local monetizationConfig = loadModule(sharedNodes.MonetizationConfig)
+local monetizationService = loadModule(serverNodes.MonetizationService)
+monetizationService.Init(remotes, dataService, plotStub)
+
+-- Configure a live ProductId on coins_small and unlock_next_stall for testing
+monetizationConfig.ProductsById.unlock_next_stall.ProductId = 100001
+monetizationConfig.ProductsById.coins_small.ProductId = 100002
+
+local ownerPlayer = { UserId = 999 }
+local regularPlayer = { UserId = 5 }
+playersById[999] = ownerPlayer
+playersById[5] = regularPlayer
+
+local ownerData = dataService.LoadPlayer(ownerPlayer)
+local regularData = dataService.LoadPlayer(regularPlayer)
+
+-- 8a. Owner bypass unlocks stalls free with 0 Robux prompts
+local requestPurchaseFn = remotes.RequestProductPurchase.OnServerEvent.fn
+requestPurchaseFn(ownerPlayer, { ProductKey = "unlock_next_stall" })
+expect("Owner bypass unlocks next stall immediately", ownerData.UnlockedStalls, 3)
+expect("Owner bypass does not prompt Robux purchase", #promptCalls, 0)
+
+-- 8b. Non-owner gets PromptProductPurchase and no free unlock
+requestPurchaseFn(regularPlayer, { ProductKey = "unlock_next_stall" })
+expect("Non-owner does not get free stall unlock", regularData.UnlockedStalls, 2)
+expect("Non-owner triggers MarketplaceService prompt", #promptCalls, 1)
+expect(
+	"Non-owner prompted with configured ProductId",
+	if promptCalls[1] then promptCalls[1].ProductId else 0,
+	100001
+)
+
+-- 8c. ProcessReceipt idempotency (same PurchaseId grants once)
+local coinsBefore = regularData.Coins
+local receipt = {
+	PlayerId = 5,
+	ProductId = 100002,
+	PurchaseId = "rcpt_unique_1",
+}
+local d1 = monetizationService.HandleReceipt(receipt)
+local d2 = monetizationService.HandleReceipt(receipt)
+expect(
+	"First receipt returns PurchaseGranted",
+	d1,
+	roblox.Enum.ProductPurchaseDecision.PurchaseGranted
+)
+expect(
+	"Duplicate receipt returns PurchaseGranted",
+	d2,
+	roblox.Enum.ProductPurchaseDecision.PurchaseGranted
+)
+expect("Duplicate receipt grants coins exactly once", regularData.Coins, coinsBefore + 500)
+
+-- 8d. ProcessReceipt save-failure rollback (returns NotProcessedYet and reverts coins/receipts)
+local origUpdateAsync = dataStore.UpdateAsync
+dataStore.UpdateAsync = function()
+	error("Simulated DataStore outage")
+end
+local coinsBeforeFail = regularData.Coins
+local stallsBeforeFail = regularData.UnlockedStalls
+local failReceipt = {
+	PlayerId = 5,
+	ProductId = 100001,
+	PurchaseId = "rcpt_fail_1",
+}
+local failCo = coroutine.create(monetizationService.HandleReceipt)
+local okFail, dFail = coroutine.resume(failCo, failReceipt)
+assert(okFail, tostring(dFail))
+while coroutine.status(failCo) == "suspended" do
+	okFail, dFail = coroutine.resume(failCo)
+	assert(okFail, tostring(dFail))
+end
+dataStore.UpdateAsync = origUpdateAsync
+expect(
+	"Receipt save failure returns NotProcessedYet",
+	dFail,
+	roblox.Enum.ProductPurchaseDecision.NotProcessedYet
+)
+expect("Receipt save failure rolls back stalls", regularData.UnlockedStalls, stallsBeforeFail)
+expect("Receipt save failure rolls back coins", regularData.Coins, coinsBeforeFail)
+expect(
+	"Receipt save failure does not record PurchaseId",
+	table.find(regularData.ProcessedReceipts or {}, "rcpt_fail_1") == nil,
+	true
+)
+
+-- 8e. Seraphina's Pony exclusivity (non-owner rejected, owner adopts free with 0 coins)
+local adoptFn = remotes.AdoptHorse.OnServerEvent.fn
+local ponyPayload = {
+	BreedId = "seraphinas_pony",
+	CoatId = "chestnut",
+	MarkingId = "solid",
+	ManeId = "pastel_rainbow",
+	Name = "Seraphina Star",
+}
+local regHorsesBefore = #regularData.Horses
+local regCo = coroutine.create(adoptFn)
+assert(coroutine.resume(regCo, regularPlayer, ponyPayload))
+if coroutine.status(regCo) == "suspended" then
+	assert(coroutine.resume(regCo))
+end
+expect("Non-owner cannot adopt Seraphina's Pony", #regularData.Horses, regHorsesBefore)
+
+ownerData.Coins = 0
+local ownerCo = coroutine.create(adoptFn)
+assert(coroutine.resume(ownerCo, ownerPlayer, ponyPayload))
+if coroutine.status(ownerCo) == "suspended" then
+	assert(coroutine.resume(ownerCo))
+end
+expect("Owner adopts Seraphina's Pony with 0 coins", #ownerData.Horses, 1)
+expect(
+	"Owner's adopted Seraphina's Pony has chestnut coat and pastel_rainbow mane",
+	if ownerData.Horses[1]
+		then (
+			ownerData.Horses[1].BreedId == "seraphinas_pony"
+			and ownerData.Horses[1].CoatId == "chestnut"
+			and ownerData.Horses[1].ManeId == "pastel_rainbow"
+		)
+		else false,
+	true
+)
+expect("Owner adoption of Seraphina's Pony costs 0 Horseshoes", ownerData.Coins, 0)
 
 print(
 	string.format("Regression checks complete: %d passed, %d failed", checks - failures, failures)

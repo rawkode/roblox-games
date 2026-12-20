@@ -66,22 +66,33 @@ local function updateFooter()
 		return
 	end
 
+	local isOwner = deps.State.IsOwner()
+	local isOwnerOnly = breed.OwnerOnly == true
 	local total = EconomyLogic.CalculateAdoptionCost(
 		selectedBreedId,
 		selectedCoatId,
 		selectedMarkingId,
 		selectedManeId
 	) or (breed.Price + coat.Price + marking.Price + mane.Price)
+	if isOwnerOnly and isOwner then
+		total = 0
+	end
 
 	if breakdownLabel then
-		breakdownLabel.Text = string.format(
-			"Base %s + Coat %s + Mark %s + Mane %s  =  %s Horseshoes",
-			Theme.FormatCoins(breed.Price),
-			Theme.FormatCoins(coat.Price),
-			Theme.FormatCoins(marking.Price),
-			Theme.FormatCoins(mane.Price),
-			Theme.FormatCoins(total)
-		)
+		if isOwnerOnly and isOwner then
+			breakdownLabel.Text = "Owner Exclusive — FREE for Seraphina!"
+		elseif isOwnerOnly then
+			breakdownLabel.Text = "Exclusive horse reserved for Seraphina (the game owner)."
+		else
+			breakdownLabel.Text = string.format(
+				"Base %s + Coat %s + Mark %s + Mane %s  =  %s Horseshoes",
+				Theme.FormatCoins(breed.Price),
+				Theme.FormatCoins(coat.Price),
+				Theme.FormatCoins(marking.Price),
+				Theme.FormatCoins(mane.Price),
+				Theme.FormatCoins(total)
+			)
+		end
 	end
 
 	if coinsPillLabel then
@@ -102,7 +113,13 @@ local function updateFooter()
 
 	local canAfford = data ~= nil and data.Coins >= total
 	if adoptBtn then
-		if not hasFreeStall then
+		if isOwnerOnly and not isOwner then
+			adoptBtn.Text = "Seraphina Only"
+			Theme.SetButtonStyle(adoptBtn, Theme.Lavender, Theme.White, false)
+		elseif isOwnerOnly and isOwner and hasFreeStall then
+			adoptBtn.Text = "Adopt Free!"
+			Theme.SetButtonStyle(adoptBtn, Theme.SoftRose, Theme.White, true)
+		elseif not hasFreeStall then
 			adoptBtn.Text = "No Free Stall"
 			Theme.SetButtonStyle(adoptBtn, Theme.Danger, Theme.White, false)
 		elseif not canAfford then
@@ -231,15 +248,21 @@ local function rebuildBreedList()
 		bName.TextTruncate = Enum.TextTruncate.AtEnd
 		bName.Parent = info
 
+		local isOwner = if storedDeps then storedDeps.State.IsOwner() else false
 		local priceLbl = Instance.new("TextLabel")
 		priceLbl.BackgroundTransparency = 1
 		priceLbl.AnchorPoint = Vector2.new(1, 0)
 		priceLbl.Position = UDim2.fromScale(1, 0)
-		priceLbl.Size = UDim2.fromOffset(52, 20)
+		priceLbl.Size = UDim2.fromOffset(78, 20)
 		priceLbl.Font = Theme.FontHeading
-		priceLbl.Text = Theme.FormatCoins(breed.Price)
-		priceLbl.TextColor3 = Theme.HoneyWood
-		priceLbl.TextSize = 13
+		if breed.OwnerOnly then
+			priceLbl.Text = if isOwner then "FREE" else "Owner Only"
+			priceLbl.TextColor3 = if isOwner then Theme.SoftRose else Theme.Lavender
+		else
+			priceLbl.Text = Theme.FormatCoins(breed.Price)
+			priceLbl.TextColor3 = Theme.HoneyWood
+		end
+		priceLbl.TextSize = if breed.OwnerOnly then 11 else 13
 		priceLbl.TextXAlignment = Enum.TextXAlignment.Right
 		priceLbl.Parent = info
 
@@ -255,6 +278,11 @@ local function rebuildBreedList()
 		tLayout.Padding = UDim.new(0, 4)
 		tLayout.Parent = tags
 
+		if breed.OwnerOnly then
+			local oBadge =
+				Theme.CreateBadge(tags, "Owner Exclusive", Theme.SoftRose, Theme.White, 0)
+			oBadge.Size = UDim2.fromOffset(0, 18)
+		end
 		if breed.Category == "Magical" then
 			local mBadge = Theme.CreateBadge(tags, "Magical", Theme.Lavender, Theme.White, 1)
 			mBadge.Size = UDim2.fromOffset(0, 18)
@@ -558,9 +586,16 @@ function AdoptionUI.Open(context: any?)
 	if not shell then
 		return
 	end
-	if type(context) == "table" and type(context.Category) == "string" then
-		if context.Category == "Magical" or context.Category == "Realistic" then
-			activeCategory = context.Category
+	if type(context) == "table" then
+		if type(context.Category) == "string" then
+			if context.Category == "Magical" or context.Category == "Realistic" then
+				activeCategory = context.Category
+			end
+		end
+		if type(context.BreedId) == "string" and HorseCatalog.BreedsById[context.BreedId] then
+			local targetBreed = HorseCatalog.BreedsById[context.BreedId]
+			activeCategory = targetBreed.Category
+			selectBreed(targetBreed.Id)
 		end
 	end
 	isOpen = true
@@ -641,7 +676,7 @@ function AdoptionUI.Init(deps: UIDeps)
 	end)
 	realisticTabBtn = rBtn
 
-	local mBtn = Theme.CreateButton(tabRow, "Magical (3)", {
+	local mBtn = Theme.CreateButton(tabRow, "Magical (4)", {
 		Name = "MagicalTab",
 		BackgroundColor3 = Theme.CreamDark,
 		TextColor3 = Theme.Ink,
@@ -823,7 +858,7 @@ function AdoptionUI.Init(deps: UIDeps)
 
 	local bLabel = Instance.new("TextLabel")
 	bLabel.BackgroundTransparency = 1
-	bLabel.Size = UDim2.new(1, -205, 0, 22)
+	bLabel.Size = UDim2.new(1, -295, 0, 22)
 	bLabel.Font = Theme.FontBold
 	bLabel.Text = ""
 	bLabel.TextColor3 = Theme.Ink
@@ -836,7 +871,7 @@ function AdoptionUI.Init(deps: UIDeps)
 	local cLabel = Instance.new("TextLabel")
 	cLabel.BackgroundTransparency = 1
 	cLabel.Position = UDim2.fromOffset(0, 22)
-	cLabel.Size = UDim2.new(1, -205, 0, 18)
+	cLabel.Size = UDim2.new(1, -295, 0, 18)
 	cLabel.Font = Theme.FontBody
 	cLabel.Text = "Balance: 0"
 	cLabel.TextColor3 = Theme.MutedInk
@@ -844,6 +879,20 @@ function AdoptionUI.Init(deps: UIDeps)
 	cLabel.TextXAlignment = Enum.TextXAlignment.Left
 	cLabel.Parent = footer
 	coinsPillLabel = cLabel
+
+	local shopBtn = Theme.CreateButton(footer, "Shop", {
+		Name = "OpenRobuxShopButton",
+		BackgroundColor3 = Theme.WarmGold,
+		TextColor3 = Theme.Ink,
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -203, 0.5, 0),
+		Size = UDim2.fromOffset(82, 36),
+		CornerRadius = Theme.RadiusPill,
+		TextSize = 12,
+	})
+	shopBtn.MouseButton1Click:Connect(function()
+		deps.OpenPanel("RobuxShop")
+	end)
 
 	local aBtn = Theme.CreateButton(footer, "Adopt Horse", {
 		Name = "AdoptSubmitButton",
@@ -860,6 +909,11 @@ function AdoptionUI.Init(deps: UIDeps)
 		if not data or not breed then
 			return
 		end
+		local isOwner = deps.State.IsOwner()
+		local isOwnerOnly = breed.OwnerOnly == true
+		if isOwnerOnly and not isOwner then
+			return
+		end
 		local hasFreeStall = EconomyLogic.HasFreeStall(data)
 		local total = EconomyLogic.CalculateAdoptionCost(
 			selectedBreedId,
@@ -867,6 +921,9 @@ function AdoptionUI.Init(deps: UIDeps)
 			selectedMarkingId,
 			selectedManeId
 		)
+		if isOwnerOnly and isOwner then
+			total = 0
+		end
 		if not hasFreeStall or not total or data.Coins < total then
 			return
 		end
@@ -919,6 +976,7 @@ function AdoptionUI.Init(deps: UIDeps)
 
 	deps.State.OnStateChanged(function()
 		if isOpen then
+			rebuildBreedList()
 			updateFooter()
 		end
 	end)

@@ -316,6 +316,14 @@ local function ensureEmitters(
 				ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 240, 178)),
 				ColorSequenceKeypoint.new(1, Color3.fromRGB(168, 224, 255)),
 			})
+		elseif breed.Id == "seraphinas_pony" then
+			aura.Color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0, Color3.fromRGB(252, 180, 214)),
+				ColorSequenceKeypoint.new(0.25, Color3.fromRGB(255, 232, 148)),
+				ColorSequenceKeypoint.new(0.5, Color3.fromRGB(172, 240, 212)),
+				ColorSequenceKeypoint.new(0.75, Color3.fromRGB(164, 224, 252)),
+				ColorSequenceKeypoint.new(1, Color3.fromRGB(208, 180, 255)),
+			})
 		else
 			aura.Color = ColorSequence.new({
 				ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 198, 228)),
@@ -337,7 +345,7 @@ local function ensureEmitters(
 		aura.Speed = NumberRange.new(0.6, 1.5)
 		aura.SpreadAngle = Vector2.new(180, 180)
 		aura.Acceleration = Vector3.new(0, 0.6, 0)
-		aura.Rate = 6
+		aura.Rate = if breed.Id == "seraphinas_pony" then 8 else 6
 		aura.Parent = centerAtt
 	end
 
@@ -1526,6 +1534,58 @@ local function buildProceduralModel(
 		hornGlow.Parent = hornBase
 	end
 
+	-- Royal golden crown for Seraphina's exclusive Shetland pony
+	if breed.Id == "seraphinas_pony" then
+		local crownBand = createPart(
+			"SeraphinaCrownBand",
+			Vector3.new(headW * 0.52, 0.12 * headScale, headW * 0.52),
+			Color3.fromRGB(252, 208, 86),
+			Enum.Material.Metal,
+			Enum.PartType.Block,
+			model
+		)
+		weldParts(
+			head,
+			crownBand,
+			CFrame.new(0, headH * 0.44, -headLen * 0.04) * CFrame.Angles(math.rad(-10), 0, 0)
+		)
+
+		local peakOffsets = {
+			{ x = -headW * 0.18, y = 0.13 * headScale, z = -headW * 0.16, h = 0.22 },
+			{ x = 0, y = 0.17 * headScale, z = -headW * 0.20, h = 0.30 },
+			{ x = headW * 0.18, y = 0.13 * headScale, z = -headW * 0.16, h = 0.22 },
+		}
+		for i, offset in peakOffsets do
+			local peak = createSpecialPart(
+				"SeraphinaCrownPeak_" .. tostring(i),
+				Vector3.new(0.14 * headScale, offset.h * headScale, 0.12 * headScale),
+				Color3.fromRGB(255, 220, 108),
+				Enum.Material.Metal,
+				Enum.MeshType.Wedge,
+				model
+			)
+			weldParts(crownBand, peak, CFrame.new(offset.x, offset.y, offset.z))
+		end
+
+		local crownGem = createSpecialPart(
+			"SeraphinaCrownGem",
+			Vector3.new(0.12 * headScale, 0.14 * headScale, 0.10 * headScale),
+			Color3.fromRGB(255, 148, 202),
+			Enum.Material.Neon,
+			Enum.MeshType.Sphere,
+			model
+		)
+		weldParts(crownBand, crownGem, CFrame.new(0, 0.06 * headScale, -headW * 0.27))
+
+		local gemLight = Instance.new("PointLight")
+		gemLight.Name = "CrownGemGlow"
+		gemLight.Color = Color3.fromRGB(255, 186, 224)
+		gemLight.Brightness = 0.6
+		gemLight.Range = 6
+		gemLight.Shadows = false
+		gemLight.Parent = crownGem
+	end
+
 	-- Articulated Tail (+Z rear)
 	local tailRootColor, tailRootMat = getManeSegmentColor(mane, 1, 4)
 	local tailRoot = createSpecialPart(
@@ -1875,6 +1935,7 @@ function HorseBuilder.SyncAttributes(model: Model, horseData: HorseData)
 	model:SetAttribute("IsMagical", breed.Category == "Magical")
 	model:SetAttribute("HasHorn", breed.HasHorn)
 	model:SetAttribute("HasWings", breed.HasWings)
+	model:SetAttribute("OwnerOnly", breed.OwnerOnly == true)
 	-- Store base breed top speed; RidingController applies care and hoof modifiers once.
 	model:SetAttribute("MaxSpeed", breed.Stats.TopSpeed)
 	model:SetAttribute("StaminaMax", breed.Stats.Stamina)
@@ -1948,7 +2009,8 @@ function HorseBuilder.BuildHorse(
 		hrp = builtHrp
 		torso = builtTorso
 		head = builtHead
-		overheadOffsetY = 2.0 * headScale + (if breed.HasHorn then 1.3 else 0.75)
+		overheadOffsetY = 2.0 * headScale
+			+ (if breed.HasHorn then 1.3 elseif breed.Id == "seraphinas_pony" then 1.15 else 0.75)
 	end
 
 	-- Initial attributes before syncing dynamic stats
@@ -1989,6 +2051,7 @@ function HorseBuilder.BuildPreviewHorse(
 	model:SetAttribute("IsMagical", breed.Category == "Magical")
 	model:SetAttribute("HasHorn", breed.HasHorn)
 	model:SetAttribute("HasWings", breed.HasWings)
+	model:SetAttribute("OwnerOnly", breed.OwnerOnly == true)
 	model:SetAttribute("AnimState", "Idle")
 
 	if parent then

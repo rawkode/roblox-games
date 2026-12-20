@@ -66,6 +66,8 @@ local function createModuleLoader()
 		"SessionDataLogic",
 		"RateLimiter",
 		"Remotes",
+		"MonetizationConfig",
+		"MonetizationLogic",
 	}
 	for _, name in moduleNames do
 		local node = {
@@ -157,6 +159,8 @@ local CareLogic = loadShared("CareLogic")
 local EconomyLogic = loadShared("EconomyLogic")
 local SessionDataLogic = loadShared("SessionDataLogic")
 local RateLimiter = loadShared("RateLimiter")
+local MonetizationConfig = loadShared("MonetizationConfig")
+local MonetizationLogic = loadShared("MonetizationLogic")
 
 -- Confirm Remotes.luau compiles cleanly without executing Roblox globals at top level
 local remotesSource = fs.readFile(SHARED_DIR .. "/Remotes.luau")
@@ -211,8 +215,8 @@ end)
 -- HorseCatalog Tests
 -- =====================================================================
 
-test("HorseCatalog: 10 breeds (7 Realistic, 3 Magical) with valid defaults", function()
-	assertEqual(#HorseCatalog.Breeds, 10)
+test("HorseCatalog: 11 breeds (7 Realistic, 4 Magical) with valid defaults", function()
+	assertEqual(#HorseCatalog.Breeds, 11)
 	local realisticCount = 0
 	local magicalCount = 0
 
@@ -249,7 +253,7 @@ test("HorseCatalog: 10 breeds (7 Realistic, 3 Magical) with valid defaults", fun
 	end
 
 	assertEqual(realisticCount, 7)
-	assertEqual(magicalCount, 3)
+	assertEqual(magicalCount, 4)
 
 	local unicorn = HorseCatalog.BreedsById["unicorn"]
 	assertTrue(
@@ -261,6 +265,20 @@ test("HorseCatalog: 10 breeds (7 Realistic, 3 Magical) with valid defaults", fun
 
 	local alicorn = HorseCatalog.BreedsById["starlight_alicorn"]
 	assertTrue(alicorn.HasHorn and alicorn.HasWings and alicorn.CanGlide and alicorn.SparkleAura)
+
+	local seraphinaPony = HorseCatalog.BreedsById["seraphinas_pony"]
+	assertTrue(seraphinaPony ~= nil, "seraphinas_pony exists")
+	assertEqual(seraphinaPony.OwnerOnly, true)
+	assertEqual(seraphinaPony.Price, 0)
+	assertEqual(seraphinaPony.DefaultCoatId, "chestnut")
+	assertEqual(seraphinaPony.DefaultManeId, "pastel_rainbow")
+	assertNear(seraphinaPony.Scale.BodyHeight, 0.76)
+	assertTrue(
+		not seraphinaPony.HasHorn
+			and not seraphinaPony.HasWings
+			and not seraphinaPony.CanGlide
+			and seraphinaPony.SparkleAura
+	)
 end)
 
 test("HorseCatalog: 3 valid starter presets", function()
@@ -742,10 +760,10 @@ end)
 -- Remotes contract test
 -- =====================================================================
 
-test("Remotes: exports InitServer, WaitClient, and all 21 RemoteEvents", function()
+test("Remotes: exports InitServer, WaitClient, and all 22 RemoteEvents", function()
 	assertEqual(type(Remotes.InitServer), "function")
 	assertEqual(type(Remotes.WaitClient), "function")
-	assertEqual(#Remotes.REMOTE_NAMES, 21)
+	assertEqual(#Remotes.REMOTE_NAMES, 22)
 
 	local expected = {
 		StateSync = true,
@@ -769,6 +787,7 @@ test("Remotes: exports InitServer, WaitClient, and all 21 RemoteEvents", functio
 		TeleportHome = true,
 		SetHorseAnimState = true,
 		HurdleCleared = true,
+		RequestProductPurchase = true,
 	}
 	for _, name in Remotes.REMOTE_NAMES do
 		assertTrue(expected[name], "unexpected remote: " .. name)
@@ -1111,6 +1130,111 @@ test(
 			SessionDataLogic.TransformSave(mockStore[key], wipeAttempt, "ServerC", t + 1100, false)
 		assertEqual(canWipe, false)
 		assertEqual(mockStore[key].Data.Coins, expectedCoins)
+	end
+)
+
+-- =====================================================================
+-- MonetizationConfig & MonetizationLogic Tests
+-- =====================================================================
+
+test("MonetizationConfig: 7 unique products and owner identity checks", function()
+	assertEqual(#MonetizationConfig.Products, 7)
+	local seen = {}
+	for _, product in MonetizationConfig.Products do
+		assertTrue(not seen[product.Id], "unique product id: " .. product.Id)
+		seen[product.Id] = true
+		assertEqual(MonetizationConfig.ProductsById[product.Id], product)
+		assertTrue(product.SuggestedRobux > 0)
+		assertRGB(product.AccentColor, product.Id)
+	end
+
+	-- Owner identity checks
+	assertEqual(MonetizationConfig.IsOwnerIdentity(12345, "User", 12345, false, nil), true)
+	assertEqual(MonetizationConfig.IsOwnerIdentity(99999, "User", 12345, false, nil), false)
+	assertEqual(MonetizationConfig.IsOwnerIdentity(777, "Group", 500, false, 255), true)
+	assertEqual(MonetizationConfig.IsOwnerIdentity(777, "Group", 500, false, 254), false)
+	assertEqual(MonetizationConfig.IsOwnerIdentity(111, "User", 0, true, nil), true)
+	assertEqual(MonetizationConfig.IsOwnerIdentity(111, "User", 0, false, nil), false)
+
+	local savedAllow = table.clone(MonetizationConfig.OwnerUserIds)
+	table.insert(MonetizationConfig.OwnerUserIds, 424242)
+	assertEqual(MonetizationConfig.IsOwnerIdentity(424242, "User", 12345, false, nil), true)
+	MonetizationConfig.OwnerUserIds = savedAllow
+end)
+
+test(
+	"MonetizationLogic: rewards, CanPromptProduct, delayed fallbacks, and receipt dedupe",
+	function()
+		local pd = EconomyLogic.CreateDefaultPlayerData(1000)
+		local startCoins = pd.Coins
+
+		-- Coins pack
+		local okCoins, _, stallsCoins =
+			MonetizationLogic.ApplyProductReward(pd, MonetizationConfig.ProductsById.coins_small)
+		assertTrue(okCoins and not stallsCoins)
+		assertEqual(pd.Coins, startCoins + 500)
+
+		-- Next stall + fallback when maxed
+		local okNext, _, stallsNext = MonetizationLogic.ApplyProductReward(
+			pd,
+			MonetizationConfig.ProductsById.unlock_next_stall
+		)
+		assertTrue(okNext and stallsNext)
+		assertEqual(pd.UnlockedStalls, 3)
+
+		local okAll, _, stallsAll = MonetizationLogic.ApplyProductReward(
+			pd,
+			MonetizationConfig.ProductsById.unlock_all_stalls
+		)
+		assertTrue(okAll and stallsAll)
+		assertEqual(pd.UnlockedStalls, Config.MAX_STALLS)
+
+		local canPromptStall = MonetizationLogic.CanPromptProduct(pd, "unlock_next_stall")
+		assertEqual(canPromptStall, false)
+		local coinsBeforeFallback = pd.Coins
+		local okFb, _, stallsFb = MonetizationLogic.ApplyProductReward(
+			pd,
+			MonetizationConfig.ProductsById.unlock_all_stalls
+		)
+		assertTrue(okFb and not stallsFb)
+		assertEqual(pd.Coins, coinsBeforeFallback + 2000)
+
+		-- Treat bundle
+		local prevApples = pd.Treats.apple or 0
+		local okTreats =
+			MonetizationLogic.ApplyProductReward(pd, MonetizationConfig.ProductsById.treat_bundle)
+		assertTrue(okTreats)
+		assertEqual(pd.Treats.apple, prevApples + 10)
+		assertEqual(pd.Treats.golden_sugar, 5)
+
+		-- Unlock all tack + fallback when already owned
+		local okTack = MonetizationLogic.ApplyProductReward(
+			pd,
+			MonetizationConfig.ProductsById.unlock_all_tack
+		)
+		assertTrue(okTack)
+		assertTrue(MonetizationLogic.AreAllTackItemsUnlocked(pd))
+		assertEqual(MonetizationLogic.CanPromptProduct(pd, "unlock_all_tack"), false)
+
+		local coinsBeforeTackFb = pd.Coins
+		MonetizationLogic.ApplyProductReward(pd, MonetizationConfig.ProductsById.unlock_all_tack)
+		assertEqual(pd.Coins, coinsBeforeTackFb + 1200)
+
+		-- Receipt deduplication and 50-entry cap (both in MonetizationLogic and SanitizePlayerData)
+		for i = 1, 60 do
+			MonetizationLogic.RecordReceipt(pd, "r_" .. tostring(i))
+		end
+		MonetizationLogic.RecordReceipt(pd, "r_60")
+		assertEqual(#(pd.ProcessedReceipts or {}), 50)
+		assertEqual(MonetizationLogic.HasProcessedReceipt(pd, "r_1"), false)
+		assertEqual(MonetizationLogic.HasProcessedReceipt(pd, "r_60"), true)
+
+		local sanitized = EconomyLogic.SanitizePlayerData({
+			ProcessedReceipts = { "a", "", "a", 123, "b" },
+		}, 1000)
+		assertEqual(#(sanitized.ProcessedReceipts or {}), 2)
+		assertEqual((sanitized.ProcessedReceipts :: { string })[1], "a")
+		assertEqual((sanitized.ProcessedReceipts :: { string })[2], "b")
 	end
 )
 

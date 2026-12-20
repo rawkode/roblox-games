@@ -8,6 +8,7 @@ local RunService = game:GetService("RunService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local EconomyLogic = require(ReplicatedStorage.Shared.EconomyLogic)
+local MonetizationConfig = require(ReplicatedStorage.Shared.MonetizationConfig)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local SessionDataLogic = require(ReplicatedStorage.Shared.SessionDataLogic)
 local Types = require(ReplicatedStorage.Shared.Types)
@@ -355,6 +356,13 @@ local function saveSession(
 		end
 	end
 
+	if force and meta.Saving then
+		local waitDeadline = os.clock() + 3
+		while meta.Saving and os.clock() < waitDeadline do
+			task.wait(0.05)
+		end
+	end
+
 	if meta.Saving then
 		return false
 	end
@@ -601,6 +609,16 @@ function DataService.RemovePlayer(player: Player)
 	end
 end
 
+function DataService.IsWritable(player: Player): boolean
+	local userId = player.UserId
+	local meta = sessionMeta[userId]
+	return sessionData[userId] ~= nil and meta ~= nil and not meta.ReadOnly and not meta.Closing
+end
+
+function DataService.IsDataStoreAvailable(): boolean
+	return dataStoreAvailable
+end
+
 function DataService.SyncClient(player: Player, extra: { [string]: any }?)
 	local remotes = remotesRef
 	if not remotes then
@@ -619,6 +637,7 @@ function DataService.SyncClient(player: Player, extra: { [string]: any }?)
 		Data = data,
 		PlotIndex = plotIndex,
 		MountedHorseId = mountedHorseId,
+		IsOwner = MonetizationConfig.IsOwner(player),
 	}
 
 	if extra then

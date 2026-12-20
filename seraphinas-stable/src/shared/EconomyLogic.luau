@@ -108,6 +108,7 @@ function EconomyLogic.CreateDefaultPlayerData(nowTime: number?): PlayerData
 		Horses = {},
 		Treats = treats,
 		UnlockedTack = createDefaultUnlockedTack(),
+		ProcessedReceipts = {},
 		LastSavedAt = now,
 	}
 end
@@ -475,6 +476,22 @@ function EconomyLogic.SanitizePlayerData(raw: any, nowTime: number?): PlayerData
 	else
 		result.ActiveHorseId = nil
 	end
+
+	-- Sanitize ProcessedReceipts (unique non-empty strings, newest 50 kept)
+	local receipts: { string } = {}
+	local seenReceipts: { [string]: boolean } = {}
+	if type(raw.ProcessedReceipts) == "table" then
+		for _, entry in raw.ProcessedReceipts do
+			if type(entry) == "string" and entry ~= "" and not seenReceipts[entry] then
+				seenReceipts[entry] = true
+				table.insert(receipts, entry)
+			end
+		end
+		while #receipts > 50 do
+			table.remove(receipts, 1)
+		end
+	end
+	result.ProcessedReceipts = receipts
 
 	-- Keep HasClaimedStarter consistent if player already owns horses
 	if #horses > 0 then

@@ -14,6 +14,7 @@ export type StateSyncPayload = {
 	Data: PlayerData,
 	PlotIndex: number?,
 	MountedHorseId: string?,
+	IsOwner: boolean?,
 }
 
 type StateListener = (PlayerData?) -> ()
@@ -28,6 +29,7 @@ local readySent = false
 local currentData: PlayerData? = nil
 local currentPlotIndex: number? = nil
 local currentMountedHorseId: string? = nil
+local currentIsOwner = false
 local selectedHorseId: string? = nil
 
 local stateListeners: { StateListener } = {}
@@ -127,6 +129,9 @@ function StateController.Init(remotes: RemoteMap)
 		end
 		currentPlotIndex = sync.PlotIndex
 		currentMountedHorseId = sync.MountedHorseId
+		if typeof(sync.IsOwner) == "boolean" then
+			currentIsOwner = sync.IsOwner
+		end
 
 		reconcileSelectedHorse()
 		fireStateChanged()
@@ -184,6 +189,10 @@ end
 
 function StateController.GetMountedHorseId(): string?
 	return currentMountedHorseId
+end
+
+function StateController.IsOwner(): boolean
+	return currentIsOwner
 end
 
 function StateController.GetSelectedHorseId(): string?

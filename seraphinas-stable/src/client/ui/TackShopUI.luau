@@ -5,6 +5,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local EconomyLogic = require(Shared:WaitForChild("EconomyLogic"))
 local HorseCatalog = require(Shared:WaitForChild("HorseCatalog"))
+local MonetizationConfig = require(Shared:WaitForChild("MonetizationConfig"))
+local MonetizationLogic = require(Shared:WaitForChild("MonetizationLogic"))
 local Types = require(Shared:WaitForChild("Types"))
 
 local Theme = require(script.Parent.Theme)
@@ -111,6 +113,64 @@ local function buildTreatsTab(parent: ScrollingFrame, data: PlayerData)
 	local deps = storedDeps
 	if not deps then
 		return
+	end
+
+	local treatBundle = MonetizationConfig.ProductsById["treat_bundle"]
+	if treatBundle then
+		local isOwner = deps.State.IsOwner()
+		local bundleCard = Theme.CreateCard(parent, {
+			Name = "TreatBundleCard",
+			BackgroundColor3 = Color3.fromRGB(255, 244, 218),
+			StrokeColor = Theme.WarmGold,
+			StrokeThickness = 2.2,
+			StrokeTransparency = 0.1,
+			CornerRadius = Theme.RadiusMedium,
+			Size = UDim2.new(1, 0, 0, 74),
+			LayoutOrder = 0,
+		})
+		Theme.AddPadding(bundleCard, 10, 10, 12, 12)
+
+		local bTitle = Instance.new("TextLabel")
+		bTitle.BackgroundTransparency = 1
+		bTitle.Size = UDim2.new(1, -150, 0, 22)
+		bTitle.Font = Theme.FontHeading
+		bTitle.Text = treatBundle.Name
+		bTitle.TextColor3 = Theme.Ink
+		bTitle.TextSize = 15
+		bTitle.TextXAlignment = Enum.TextXAlignment.Left
+		bTitle.TextTruncate = Enum.TextTruncate.AtEnd
+		bTitle.Parent = bundleCard
+
+		local bDesc = Instance.new("TextLabel")
+		bDesc.BackgroundTransparency = 1
+		bDesc.Position = UDim2.fromOffset(0, 23)
+		bDesc.Size = UDim2.new(1, -150, 0, 26)
+		bDesc.Font = Theme.FontBold
+		bDesc.Text = treatBundle.Description
+		bDesc.TextColor3 = Theme.MutedInk
+		bDesc.TextSize = 11
+		bDesc.TextWrapped = true
+		bDesc.TextXAlignment = Enum.TextXAlignment.Left
+		bDesc.Parent = bundleCard
+
+		local bundleBtn =
+			Theme.CreateButton(bundleCard, if isOwner then "Free (Owner)" else "Instant (R$)", {
+				Name = "BuyTreatBundleButton",
+				BackgroundColor3 = if isOwner then Theme.SoftRose else Theme.WarmGold,
+				TextColor3 = if isOwner then Theme.White else Theme.Ink,
+				AnchorPoint = Vector2.new(1, 0.5),
+				Position = UDim2.fromScale(1, 0.5),
+				Size = UDim2.fromOffset(136, 36),
+				CornerRadius = Theme.RadiusPill,
+				TextSize = 12,
+			})
+		bundleBtn.MouseButton1Click:Connect(function()
+			if deps.Remotes.RequestProductPurchase then
+				deps.Remotes.RequestProductPurchase:FireServer({
+					ProductKey = "treat_bundle",
+				})
+			end
+		end)
 	end
 
 	for idx, treat in HorseCatalog.Treats do
@@ -375,6 +435,64 @@ local function buildTackTab(parent: ScrollingFrame, data: PlayerData)
 		lbl.TextSize = 15
 		lbl.Parent = empty
 		return
+	end
+
+	local unlockAllTack = MonetizationConfig.ProductsById["unlock_all_tack"]
+	if unlockAllTack and not MonetizationLogic.AreAllTackItemsUnlocked(data) then
+		local isOwner = deps.State.IsOwner()
+		local banner = Theme.CreateCard(parent, {
+			Name = "UnlockAllTackBanner",
+			BackgroundColor3 = Color3.fromRGB(246, 236, 255),
+			StrokeColor = Theme.Lavender,
+			StrokeThickness = 2.2,
+			StrokeTransparency = 0.12,
+			CornerRadius = Theme.RadiusMedium,
+			Size = UDim2.new(1, 0, 0, 68),
+			LayoutOrder = 0,
+		})
+		Theme.AddPadding(banner, 8, 8, 12, 12)
+
+		local bTitle = Instance.new("TextLabel")
+		bTitle.BackgroundTransparency = 1
+		bTitle.Size = UDim2.new(1, -150, 0, 22)
+		bTitle.Font = Theme.FontHeading
+		bTitle.Text = unlockAllTack.Name
+		bTitle.TextColor3 = Theme.Ink
+		bTitle.TextSize = 15
+		bTitle.TextXAlignment = Enum.TextXAlignment.Left
+		bTitle.TextTruncate = Enum.TextTruncate.AtEnd
+		bTitle.Parent = banner
+
+		local bDesc = Instance.new("TextLabel")
+		bDesc.BackgroundTransparency = 1
+		bDesc.Position = UDim2.fromOffset(0, 22)
+		bDesc.Size = UDim2.new(1, -150, 0, 26)
+		bDesc.Font = Theme.FontBold
+		bDesc.Text = unlockAllTack.Description
+		bDesc.TextColor3 = Theme.MutedInk
+		bDesc.TextSize = 11
+		bDesc.TextWrapped = true
+		bDesc.TextXAlignment = Enum.TextXAlignment.Left
+		bDesc.Parent = banner
+
+		local unlockBtn =
+			Theme.CreateButton(banner, if isOwner then "Free (Owner)" else "Unlock All (R$)", {
+				Name = "BuyAllTackButton",
+				BackgroundColor3 = if isOwner then Theme.SoftRose else Theme.Lavender,
+				TextColor3 = Theme.White,
+				AnchorPoint = Vector2.new(1, 0.5),
+				Position = UDim2.fromScale(1, 0.5),
+				Size = UDim2.fromOffset(136, 36),
+				CornerRadius = Theme.RadiusPill,
+				TextSize = 12,
+			})
+		unlockBtn.MouseButton1Click:Connect(function()
+			if deps.Remotes.RequestProductPurchase then
+				deps.Remotes.RequestProductPurchase:FireServer({
+					ProductKey = "unlock_all_tack",
+				})
+			end
+		end)
 	end
 
 	-- Horse selector pills

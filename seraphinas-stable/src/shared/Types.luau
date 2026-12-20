@@ -55,6 +55,7 @@ export type PlayerData = {
 	Horses: { HorseData },
 	Treats: { [string]: number },
 	UnlockedTack: UnlockedTack,
+	ProcessedReceipts: { string }?,
 	LastSavedAt: number,
 }
 
@@ -89,6 +90,7 @@ export type BreedInfo = {
 	HasWings: boolean,
 	CanGlide: boolean,
 	SparkleAura: boolean,
+	OwnerOnly: boolean?,
 	DefaultCoatId: string,
 	DefaultMarkingId: string,
 	DefaultManeId: string,
@@ -169,6 +171,27 @@ export type CareResult = {
 	ConsumeTreat: boolean,
 	HoofBuffApplied: boolean,
 	Error: string?,
+}
+
+export type ProductCategory = "Stalls" | "Coins" | "Items"
+export type ProductRewardKind =
+	"Coins"
+	| "UnlockNextStall"
+	| "UnlockAllStalls"
+	| "TreatBundle"
+	| "UnlockAllTack"
+
+export type DeveloperProductInfo = {
+	Id: string,
+	Name: string,
+	Description: string,
+	Category: ProductCategory,
+	ProductId: number,
+	SuggestedRobux: number,
+	RewardKind: ProductRewardKind,
+	CoinsAmount: number?,
+	Treats: { [string]: number }?,
+	AccentColor: RGB,
 }
 
 return {}

@@ -110,6 +110,7 @@ initUIModule("RidingHudUI")
 initUIModule("StableUI", "Stable")
 initUIModule("AdoptionUI", "Adoption")
 initUIModule("TackShopUI", "TackShop")
+initUIModule("RobuxShopUI", "RobuxShop")
 
 StateController.OnOpenUI(function(panelName: string)
 	local target = panels[panelName]

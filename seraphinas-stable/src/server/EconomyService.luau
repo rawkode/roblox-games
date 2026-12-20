@@ -10,6 +10,7 @@ local CareLogic = require(ReplicatedStorage.Shared.CareLogic)
 local Config = require(ReplicatedStorage.Shared.Config)
 local EconomyLogic = require(ReplicatedStorage.Shared.EconomyLogic)
 local HorseCatalog = require(ReplicatedStorage.Shared.HorseCatalog)
+local MonetizationConfig = require(ReplicatedStorage.Shared.MonetizationConfig)
 local RateLimiter = require(ReplicatedStorage.Shared.RateLimiter)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 
@@ -24,6 +25,7 @@ local VALID_PANELS: { [string]: boolean } = {
 	Adoption = true,
 	TackShop = true,
 	Stable = true,
+	RobuxShop = true,
 }
 
 local EconomyService = {}
@@ -102,9 +104,23 @@ local function handleAdoptHorse(player: Player, payload: any)
 		return
 	end
 
+	local breedInfo = HorseCatalog.BreedsById[breedId]
+	local isOwner = MonetizationConfig.IsOwner(player)
+	if breedInfo.OwnerOnly == true and not isOwner then
+		dataServiceRef.Notify(
+			player,
+			"Seraphina's Pony is an exclusive horse just for Seraphina (the game owner)!",
+			"warning"
+		)
+		return
+	end
+
 	local cost = EconomyLogic.CalculateAdoptionCost(breedId, coatId, markingId, maneId)
 	if not cost then
 		return
+	end
+	if breedInfo.OwnerOnly == true and isOwner then
+		cost = 0
 	end
 	if data.Coins < cost then
 		dataServiceRef.Notify(
@@ -115,7 +131,6 @@ local function handleAdoptHorse(player: Player, payload: any)
 		return
 	end
 
-	local breedInfo = HorseCatalog.BreedsById[breedId]
 	adoptingInFlight[userId] = true
 	local ok, adoptErr = pcall(function()
 		local filteredName = horseServiceRef.FilterHorseName(player, payload.Name, breedInfo.Name)

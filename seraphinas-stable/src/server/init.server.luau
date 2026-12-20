@@ -10,6 +10,7 @@ local CareService = require(script.CareService)
 local DataService = require(script.DataService)
 local EconomyService = require(script.EconomyService)
 local HorseService = require(script.HorseService)
+local MonetizationService = require(script.MonetizationService)
 local PlotService = require(script.PlotService)
 local RidingService = require(script.RidingService)
 local WorldBuilder = require(script.WorldBuilder)
@@ -31,6 +32,7 @@ HorseService.Init(remotes, DataService, PlotService, RidingService)
 RidingService.Init(remotes, DataService, HorseService, PlotService)
 CareService.Init(remotes, DataService, HorseService, PlotService)
 EconomyService.Init(remotes, DataService, HorseService, PlotService, RidingService)
+MonetizationService.Init(remotes, DataService, PlotService)
 
 -- 3. Player lifecycle wiring & ClientReady handshake
 local clientReady: { [number]: boolean } = {}

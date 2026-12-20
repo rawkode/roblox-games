@@ -136,6 +136,20 @@ function HudUI.Init(deps: UIDeps)
 	coinSub.TextSize = 11
 	coinSub.Parent = coinPill
 
+	local addCoinsBtn = Theme.CreateButton(coinPill, "+", {
+		Name = "AddCoinsButton",
+		BackgroundColor3 = Theme.WarmGold,
+		TextColor3 = Theme.Ink,
+		Size = UDim2.fromOffset(22, 22),
+		CornerRadius = Theme.RadiusPill,
+		TextSize = 15,
+		StrokeThickness = 1,
+		StrokeTransparency = 0.55,
+	})
+	addCoinsBtn.MouseButton1Click:Connect(function()
+		deps.OpenPanel("RobuxShop")
+	end)
+
 	-- Action buttons strip
 	local actionsFrame = Theme.CreateCard(topBar, {
 		Name = "ActionsBar",
@@ -189,7 +203,10 @@ function HudUI.Init(deps: UIDeps)
 	makeTopBtn("Tack", Theme.MeadowSage, 3, function()
 		deps.OpenPanel("TackShop")
 	end)
-	makeTopBtn("Whistle", Theme.SkyBlue, 4, function()
+	makeTopBtn("Shop", Theme.WarmGold, 4, function()
+		deps.OpenPanel("RobuxShop")
+	end)
+	makeTopBtn("Whistle", Theme.SkyBlue, 5, function()
 		local active = deps.State.GetActiveHorse()
 		if deps.Remotes.WhistleHorse then
 			deps.Remotes.WhistleHorse:FireServer({
@@ -197,7 +214,7 @@ function HudUI.Init(deps: UIDeps)
 			})
 		end
 	end)
-	makeTopBtn("Home", Theme.Lavender, 5, function()
+	makeTopBtn("Home", Theme.Lavender, 6, function()
 		if deps.Remotes.TeleportHome then
 			deps.Remotes.TeleportHome:FireServer()
 		end
