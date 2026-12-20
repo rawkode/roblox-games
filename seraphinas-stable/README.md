@@ -20,7 +20,22 @@ seraphinas-stable/
 
 ## Prerequisites
 
-Install the toolchain with [Rokit](https://github.com/rojo-rbx/rokit) (recommended):
+### Option 1: NixOS / Nix Flake (from repo root)
+
+```bash
+cd ..
+nix develop        # shell with rojo, lune, stylua, selene, luau, luau-lsp (+ vinegar on x86_64-linux)
+nix run .#play     # builds seraphinas-stable.rbxl and opens it in Roblox Studio via Vinegar
+nix run .#serve    # live-syncs src/ into Roblox Studio via the Rojo plugin
+nix run .#check    # runs stylua --check, selene, lune tests, and rojo build
+nix build          # builds result/seraphinas-stable.rbxl
+```
+
+See the root [`README.md`](../README.md#nixos--nix-flake-quickstart) for NixOS graphics and Sober notes.
+
+### Option 2: Rokit (Windows / macOS / Linux)
+
+Install the toolchain with [Rokit](https://github.com/rojo-rbx/rokit):
 
 ```bash
 cd seraphinas-stable
