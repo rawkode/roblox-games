@@ -1,0 +1,12 @@
+# Roblox build artifacts & locks
+*.rbxl
+*.rbxlx
+*.rbxl.lock
+*.rbxlx.lock
+
+# Tooling & generated metadata
+.rokit/
+sourcemap.json
+
+# OS files
+.DS_Store
