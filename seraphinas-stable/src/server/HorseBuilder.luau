@@ -1875,7 +1875,8 @@ function HorseBuilder.SyncAttributes(model: Model, horseData: HorseData)
 	model:SetAttribute("IsMagical", breed.Category == "Magical")
 	model:SetAttribute("HasHorn", breed.HasHorn)
 	model:SetAttribute("HasWings", breed.HasWings)
-	model:SetAttribute("MaxSpeed", CareLogic.GetEffectiveTopSpeed(breed.Stats.TopSpeed, stats))
+	-- Store base breed top speed; RidingController applies care and hoof modifiers once.
+	model:SetAttribute("MaxSpeed", breed.Stats.TopSpeed)
 	model:SetAttribute("StaminaMax", breed.Stats.Stamina)
 	model:SetAttribute("JumpPower", breed.Stats.JumpPower)
 end

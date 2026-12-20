@@ -87,7 +87,25 @@ local function onPlayerAdded(player: Player)
 		return
 	end
 
-	PlotService.AssignPlot(player, data.UnlockedStalls)
+	local plot = PlotService.AssignPlot(player, data.UnlockedStalls)
+	if not plot then
+		DataService.ReleaseWithoutSaving(player)
+		if player.Parent == Players then
+			if RunService:IsStudio() then
+				DataService.Notify(
+					player,
+					"All 6 stable plots are occupied! Set Place Max Players to 6 in Game Settings.",
+					"warning"
+				)
+			else
+				player:Kick(
+					"This meadow is full (6/6 stables in use)! Please rejoin to enter a fresh meadow with your own stable."
+				)
+			end
+		end
+		return
+	end
+
 	HorseService.SpawnPlayerHorses(player)
 	playerLoaded[userId] = true
 	DataService.SyncClient(player)

@@ -76,6 +76,10 @@ To test saving/loading player progress (`SeraphinasStable_v1`) inside Roblox Stu
 
 > Note: Without API Services enabled (or in an unpublished local file), the server gracefully falls back to in-memory session data so you can still playtest every mechanic.
 
+### Configure Max Players
+
+Set **Maximum Visitor Count (Max Players) = 6** in Roblox Game Settings (`Configure Place → Access`) to match the 6 personal stable plots (`Config.PLOT_COUNT = 6`). If a 7th player ever joins a live server, `init.server.luau` safely releases their lock without saving and asks them to rejoin a fresh meadow.
+
 ## Development Commands
 
 Run from `seraphinas-stable/`:
