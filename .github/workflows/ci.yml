@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+jobs:
+  seraphinas-stable:
+    name: Seraphina's Stable Checks & Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: seraphinas-stable
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rokit & pinned Roblox toolchain
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          curl -sSf https://raw.githubusercontent.com/rojo-rbx/rokit/main/scripts/install.sh | bash
+          echo "$HOME/.rokit/bin" >> "$GITHUB_PATH"
+          "$HOME/.rokit/bin/rokit" install --no-trust-check
+
+      - name: Check formatting (StyLua)
+        run: stylua --check src tests
+
+      - name: Lint Luau code (Selene)
+        run: selene src tests
+
+      - name: Run unit tests & E2E simulation (Lune)
+        run: lune run tests/run.luau
+
+      - name: Build place file (Rojo)
+        run: rojo build default.project.json -o seraphinas-stable.rbxl
+
+      - name: Upload built place artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: seraphinas-stable-place
+          path: seraphinas-stable/seraphinas-stable.rbxl
+          retention-days: 30
