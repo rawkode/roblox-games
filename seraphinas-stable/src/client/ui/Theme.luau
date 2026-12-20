@@ -3,6 +3,8 @@
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 
+local SoundConfig = require(script.Parent.Parent.SoundConfig)
+
 export type UIDeps = {
 	State: any,
 	Riding: any,
@@ -202,6 +204,13 @@ function Theme.CreateButton(parent: Instance, text: string, props: { [string]: a
 	end)
 
 	btn:SetAttribute("BaseColor", baseColor)
+	if p.Silent ~= true then
+		btn.Activated:Connect(function()
+			if btn.Active then
+				SoundConfig.Play("ButtonClick")
+			end
+		end)
+	end
 	return btn
 end
 

@@ -141,4 +141,4 @@ Stall upgrades remain fully earnable with free **Horseshoes** (`250 / 500 / 850 
 
 ## Adding Custom Audio
 
-`src/client/SoundConfig.luau` ships with safe empty placeholders (`""`) so there are zero broken asset errors. Replace any key (`Feed`, `Brush`, `Water`, `Hooves`, `Pet`, `Jump`, `Hurdle`, `Coin`, `Whistle`, `Adopt`, `LevelUp`, `ButtonClick`) with your own `"rbxassetid://<ID>"` string to enable sound effects.
+`src/client/SoundConfig.luau` now ships pre-wired with 13 verified public Roblox Creator Store sound effects (`Feed`, `Brush`, `Water`, `Hooves`, `Pet`, `Jump`, `Hurdle`, `Coin`, `Whistle`, `Adopt`, `LevelUp`, `ButtonClick`, `Muck`). Replace any `SoundId` with your own `"rbxassetid://<ID>"` string to customize a cue, or set `SoundConfig.Enabled = false` to mute all SFX.

@@ -12,21 +12,35 @@ export type SoundEntry = {
 local SoundConfig = {
 	Enabled = true,
 
-	-- Optional sound asset ID hooks. Leave SoundId empty until you upload/pick
-	-- approved Roblox audio assets in Studio (zero broken asset IDs by default).
+	-- Pre-wired with verified public Roblox Creator Store sound effects.
+	-- Swap any SoundId to customize, or set Enabled = false to mute all SFX.
 	Sounds = {
-		Feed = { SoundId = "", Volume = 0.55, Pitch = 1.0 },
-		Brush = { SoundId = "", Volume = 0.45, Pitch = 1.0 },
-		Water = { SoundId = "", Volume = 0.5, Pitch = 1.0 },
-		Hooves = { SoundId = "", Volume = 0.5, Pitch = 1.0 },
-		Pet = { SoundId = "", Volume = 0.45, Pitch = 1.05 },
-		Jump = { SoundId = "", Volume = 0.55, Pitch = 1.0 },
-		Hurdle = { SoundId = "", Volume = 0.6, Pitch = 1.05 },
-		Coin = { SoundId = "", Volume = 0.5, Pitch = 1.1 },
-		Whistle = { SoundId = "", Volume = 0.5, Pitch = 1.0 },
-		Adopt = { SoundId = "", Volume = 0.65, Pitch = 1.0 },
-		LevelUp = { SoundId = "", Volume = 0.65, Pitch = 1.05 },
-		ButtonClick = { SoundId = "", Volume = 0.35, Pitch = 1.0 },
+		-- Apple Chew 1 (SFX) by @ProSoundEffects
+		Feed = { SoundId = "rbxassetid://9113138343", Volume = 0.55, Pitch = 1.0 },
+		-- Brush Hair 4 (SFX) by @ProSoundEffects
+		Brush = { SoundId = "rbxassetid://9113593812", Volume = 0.45, Pitch = 1.0 },
+		-- Water_Plants_01 by @Roblox
+		Water = { SoundId = "rbxassetid://103840356233584", Volume = 0.5, Pitch = 1.0 },
+		-- Horse Gallop by @NickySergal
+		Hooves = { SoundId = "rbxassetid://108771044697744", Volume = 0.45, Pitch = 1.0 },
+		-- horse_exterior_whinny_05 by @HeyOverHere
+		Pet = { SoundId = "rbxassetid://609578817", Volume = 0.45, Pitch = 1.05 },
+		-- Roblox_UI_Whoosh_03 by @Roblox
+		Jump = { SoundId = "rbxassetid://15674975792", Volume = 0.5, Pitch = 1.0 },
+		-- Roblox GUI - Notification High by @Roblox
+		Hurdle = { SoundId = "rbxassetid://17208361335", Volume = 0.55, Pitch = 1.05 },
+		-- CoinTransfer_01 by @Roblox
+		Coin = { SoundId = "rbxassetid://127645268874265", Volume = 0.5, Pitch = 1.05 },
+		-- Whistle Calling 4 (SFX) by @ProSoundEffects
+		Whistle = { SoundId = "rbxassetid://9120675895", Volume = 0.5, Pitch = 1.0 },
+		-- Magic Glows Soft Clusters Of Chiming Hits 1 (SFX) by @ProSoundEffects
+		Adopt = { SoundId = "rbxassetid://9116394545", Volume = 0.6, Pitch = 1.0 },
+		-- victory.wav by @Roblox
+		LevelUp = { SoundId = "rbxassetid://12222253", Volume = 0.55, Pitch = 1.05 },
+		-- Roblox_UI_Small_Click by @Roblox
+		ButtonClick = { SoundId = "rbxassetid://15675032796", Volume = 0.35, Pitch = 1.0 },
+		-- Small Splash Shallow Water Fountain Pool 1 (SFX) by @ProSoundEffects (low-pitched soggy squish!)
+		Muck = { SoundId = "rbxassetid://9119293555", Volume = 0.65, Pitch = 0.65 },
 	} :: { [string]: SoundEntry },
 }
 
