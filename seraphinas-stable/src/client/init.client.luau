@@ -7,6 +7,7 @@ local StateController = require(script.StateController)
 local HorseAnimator = require(script.HorseAnimator)
 local RidingController = require(script.RidingController)
 local CareFXController = require(script.CareFXController)
+local SchoolCircuitController = require(script.SchoolCircuitController)
 
 type PanelHandle = {
 	Open: ((context: any?) -> ())?,
@@ -20,6 +21,7 @@ StateController.Init(remotes)
 HorseAnimator.Init()
 RidingController.Init(remotes, StateController)
 CareFXController.Init(remotes)
+SchoolCircuitController.Init(remotes, StateController)
 
 local panels: { [string]: PanelHandle } = {}
 local activePanelName: string? = nil
@@ -72,6 +74,7 @@ end
 local deps = {
 	State = StateController,
 	Riding = RidingController,
+	SchoolCircuit = SchoolCircuitController,
 	Remotes = remotes,
 	OpenPanel = openPanel,
 }
@@ -111,6 +114,7 @@ initUIModule("StableUI", "Stable")
 initUIModule("AdoptionUI", "Adoption")
 initUIModule("TackShopUI", "TackShop")
 initUIModule("RobuxShopUI", "RobuxShop")
+initUIModule("SchoolCircuitUI", "SchoolCircuit")
 
 StateController.OnOpenUI(function(panelName: string)
 	local target = panels[panelName]

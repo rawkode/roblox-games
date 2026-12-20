@@ -39,6 +39,7 @@ local ACTION_TITLES: { [string]: string } = {
 	Adopt = "Welcome Home!",
 	Whistle = "Here I Come!",
 	Muck = "Ew! Phew! Fresh Stall!",
+	CircuitComplete = "Circuit Mastered!",
 }
 
 local ACTION_COLORS: { [string]: Color3 } = {
@@ -51,6 +52,7 @@ local ACTION_COLORS: { [string]: Color3 } = {
 	Adopt = Color3.fromRGB(236, 188, 255),
 	Whistle = Color3.fromRGB(182, 228, 255),
 	Muck = Color3.fromRGB(168, 218, 92),
+	CircuitComplete = Color3.fromRGB(255, 224, 102),
 }
 
 local function findHorseModel(horseId: string?): Model?
@@ -321,6 +323,10 @@ local function handleCareFX(payload: any)
 		emitExisting(horse, "SparkleEmitter", 24)
 	elseif action == "Hurdle" then
 		emitExisting(horse, "SparkleEmitter", 30)
+	elseif action == "CircuitComplete" then
+		SoundConfig.Play("LevelUp")
+		emitExisting(horse, "SparkleEmitter", 36)
+		emitExisting(horse, "HeartEmitter", 16)
 	elseif action == "Adopt" then
 		emitExisting(horse, "SparkleEmitter", 36)
 		emitExisting(horse, "HeartEmitter", 14)
@@ -370,6 +376,18 @@ local function handleCareFX(payload: any)
 			13,
 			28,
 			Vector3.new(0, -4, 0)
+		)
+	elseif action == "CircuitComplete" then
+		spawnBurst(
+			fxPart,
+			Vector3.new(0, 1.4, 0),
+			Color3.fromRGB(255, 232, 118),
+			Color3.fromRGB(252, 192, 228),
+			0.5,
+			7,
+			15,
+			34,
+			Vector3.new(0, -2, 0)
 		)
 	elseif action == "Adopt" then
 		spawnBurst(

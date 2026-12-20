@@ -51,7 +51,7 @@ function SoundConfig.SetSoundId(soundName: string, soundId: string)
 	end
 end
 
-function SoundConfig.Play(soundName: string, parent: Instance?)
+function SoundConfig.Play(soundName: string, parent: Instance?, pitchOverride: number?)
 	if not SoundConfig.Enabled then
 		return
 	end
@@ -66,7 +66,7 @@ function SoundConfig.Play(soundName: string, parent: Instance?)
 		sound.Name = "SFX_" .. soundName
 		sound.SoundId = entry.SoundId
 		sound.Volume = entry.Volume
-		sound.PlaybackSpeed = entry.Pitch
+		sound.PlaybackSpeed = if pitchOverride ~= nil then pitchOverride else entry.Pitch
 		sound.Parent = parent or SoundService
 		sound.Ended:Once(function()
 			sound:Destroy()

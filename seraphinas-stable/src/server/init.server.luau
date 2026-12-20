@@ -13,6 +13,7 @@ local HorseService = require(script.HorseService)
 local MonetizationService = require(script.MonetizationService)
 local PlotService = require(script.PlotService)
 local RidingService = require(script.RidingService)
+local SchoolCircuitService = require(script.SchoolCircuitService)
 local WorldBuilder = require(script.WorldBuilder)
 
 -- 1. Create Remotes, World, and Plots
@@ -34,6 +35,7 @@ CareService.Init(remotes, DataService, HorseService, PlotService)
 DataService.SetContextGetters(nil, nil, CareService.GetDirtyStalls)
 EconomyService.Init(remotes, DataService, HorseService, PlotService, RidingService)
 MonetizationService.Init(remotes, DataService, PlotService)
+SchoolCircuitService.Init(remotes, DataService, HorseService, RidingService)
 
 -- 3. Player lifecycle wiring & ClientReady handshake
 local clientReady: { [number]: boolean } = {}

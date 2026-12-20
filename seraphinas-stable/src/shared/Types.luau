@@ -56,6 +56,7 @@ export type PlayerData = {
 	Treats: { [string]: number },
 	UnlockedTack: UnlockedTack,
 	ProcessedReceipts: { string }?,
+	SchoolCircuitsCompleted: number?,
 	LastSavedAt: number,
 }
 
@@ -192,6 +193,39 @@ export type DeveloperProductInfo = {
 	CoinsAmount: number?,
 	Treats: { [string]: number }?,
 	AccentColor: RGB,
+}
+
+export type SchoolMarkerInfo = {
+	Letter: string,
+	Name: string,
+	Offset: Vec3,
+	Color: RGB,
+}
+
+export type CircuitDifficultyInfo = {
+	Id: string,
+	Name: string,
+	Description: string,
+	Length: number,
+	BaseCoins: number,
+	PerfectBonusCoins: number,
+	BondReward: number,
+	MaxMistakes: number,
+}
+
+export type CircuitPhase = "Idle" | "Teaching" | "Repeating" | "Completed" | "Failed"
+
+export type CircuitSession = {
+	RoundId: number,
+	DifficultyId: string,
+	Sequence: { string },
+	Phase: CircuitPhase,
+	CurrentIndex: number,
+	Mistakes: number,
+	MaxMistakes: number,
+	UsedHint: boolean,
+	LastCompletedLetter: string?,
+	StartedAt: number,
 }
 
 return {}

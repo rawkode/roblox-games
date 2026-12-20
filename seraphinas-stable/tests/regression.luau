@@ -749,6 +749,163 @@ expect(
 	ownerCoinsBeforeMuck + 25
 )
 
+-- 10. Riding School Memory Circuit: dressage markers, sign board, anti-cheat distance check,
+-- sequence completion reward, and dismount cancellation.
+services.Workspace = worldWorkspace
+local markersFolder = worldWorkspace:FindFirstChild("SchoolMarkers")
+local allMarkersPresent = markersFolder ~= nil
+local expectedLetters = { "A", "K", "E", "H", "C", "M", "B", "F" }
+for _, letter in expectedLetters do
+	local m = if markersFolder then markersFolder:FindFirstChild("Marker_" .. letter) else nil
+	if
+		not m
+		or not m:FindFirstChild("RingPad")
+		or not m:FindFirstChild("BeaconColumn")
+		or not m:FindFirstChild("LetterPost")
+		or not m.BeaconColumn:FindFirstChild("StepBillboard")
+	then
+		allMarkersPresent = false
+	end
+end
+expect("WorldBuilder creates all 8 dressage SchoolMarkers", allMarkersPresent, true)
+
+local arenaModel = if worldWorkspace:FindFirstChild("SeraphinaWorld")
+	then worldWorkspace.SeraphinaWorld:FindFirstChild("RidingArena")
+	else nil
+local schoolBoard = if arenaModel then arenaModel:FindFirstChild("RidingSchoolBoard") else nil
+local schoolBoardPanel = if schoolBoard then schoolBoard:FindFirstChild("BoardPanel") else nil
+local schoolPrompt = if schoolBoardPanel
+	then schoolBoardPanel:FindFirstChildWhichIsA("ProximityPrompt")
+	else nil
+expect(
+	"WorldBuilder adds RidingSchoolBoard opening SchoolCircuit panel",
+	schoolPrompt ~= nil and schoolPrompt:GetAttribute("Panel") == "SchoolCircuit",
+	true
+)
+
+local schoolService = loadModule(serverNodes.SchoolCircuitService)
+local schoolPlayer = { UserId = 77 }
+local schoolData = dataService.LoadPlayer(schoolPlayer)
+local schoolHorseRec =
+	economyLogic.CreateHorseRecord("school_h1", "Star", "arabian", "bay", "face_blaze", "black", 1)
+table.insert(schoolData.Horses, schoolHorseRec)
+
+local mountedForTest: string? = nil
+local dismountCb: ((player: any) -> ())? = nil
+local schoolHorseModel = fakeInstance("Model", {
+	PrimaryPart = fakeInstance("BasePart", {
+		CFrame = roblox.CFrame.new(0, 0, -115),
+	}),
+})
+local schoolRidingStub = {
+	GetMountedHorseId = function()
+		return mountedForTest
+	end,
+	TeleportMountedHorseTo = function()
+		return true
+	end,
+	OnDismount = function(cb: any)
+		dismountCb = cb
+	end,
+}
+local schoolHorseStub = {
+	GetHorseModel = function(id: string)
+		if id == "school_h1" then
+			return schoolHorseModel
+		end
+		return nil
+	end,
+	GetHorseData = function(_p: any, id: string)
+		if id == "school_h1" then
+			return schoolHorseRec
+		end
+		return nil
+	end,
+}
+schoolService.Init(remotes, dataService, schoolHorseStub, schoolRidingStub)
+local schoolActionFn = remotes.SchoolCircuitAction.OnServerEvent.fn
+
+-- Unmounted cannot start
+schoolActionFn(schoolPlayer, { Action = "Start", DifficultyId = "pony_club" })
+expect(
+	"Unmounted player cannot start Riding School circuit",
+	schoolService.GetSession(schoolPlayer) == nil,
+	true
+)
+
+-- Mounted starts in Teaching; marker touches ignored during Teaching
+mountedForTest = "school_h1"
+schoolActionFn(schoolPlayer, { Action = "Start", DifficultyId = "pony_club" })
+local activeSession = schoolService.GetSession(schoolPlayer)
+expect(
+	"Mounted player starts circuit in Teaching phase",
+	activeSession ~= nil and activeSession.Phase == "Teaching",
+	true
+)
+
+local seq = table.clone(activeSession.Sequence)
+schoolActionFn(schoolPlayer, {
+	Action = "TouchMarker",
+	RoundId = activeSession.RoundId,
+	Letter = seq[1],
+})
+expect("Marker touch during Teaching is ignored", activeSession.CurrentIndex, 1)
+
+-- Transition to Repeating
+schoolActionFn(schoolPlayer, { Action = "BeginRepeat", RoundId = activeSession.RoundId })
+expect("BeginRepeat transitions to Repeating phase", activeSession.Phase, "Repeating")
+
+-- Anti-cheat distance rejection when horse is far from marker
+local firstPad = markersFolder["Marker_" .. seq[1]].RingPad
+schoolHorseModel.PrimaryPart.CFrame = firstPad.CFrame + roblox.Vector3.new(35, 0, 0)
+schoolActionFn(schoolPlayer, {
+	Action = "TouchMarker",
+	RoundId = activeSession.RoundId,
+	Letter = seq[1],
+})
+expect("Distant marker touch is rejected by anti-cheat", activeSession.CurrentIndex, 1)
+
+-- Ride onto each marker pad in sequence -> Perfect Memory bonus!
+local coinsBeforeCircuit = schoolData.Coins
+local bondBeforeCircuit = schoolHorseRec.Stats.BondXP
+for _, letter in seq do
+	local pad = markersFolder["Marker_" .. letter].RingPad
+	schoolHorseModel.PrimaryPart.CFrame = pad.CFrame
+	schoolActionFn(schoolPlayer, {
+		Action = "TouchMarker",
+		RoundId = activeSession.RoundId,
+		Letter = letter,
+	})
+end
+expect(
+	"Completing circuit clears active session",
+	schoolService.GetSession(schoolPlayer) == nil,
+	true
+)
+expect(
+	"Completing Pony Club cleanly awards 50 + 25 = 75 Horseshoes",
+	schoolData.Coins,
+	coinsBeforeCircuit + 75
+)
+expect(
+	"Completing circuit increments SchoolCircuitsCompleted",
+	schoolData.SchoolCircuitsCompleted,
+	1
+)
+expect("Completing circuit awards +18 Bond XP", schoolHorseRec.Stats.BondXP, bondBeforeCircuit + 18)
+
+-- Start another circuit and verify dismount cancels it
+schoolActionFn(schoolPlayer, { Action = "Start", DifficultyId = "pony_club" })
+expect("Second circuit starts cleanly", schoolService.GetSession(schoolPlayer) ~= nil, true)
+if dismountCb then
+	dismountCb(schoolPlayer)
+end
+expect(
+	"Dismount cancels active Riding School circuit",
+	schoolService.GetSession(schoolPlayer) == nil,
+	true
+)
+
 print(
 	string.format("Regression checks complete: %d passed, %d failed", checks - failures, failures)
 )

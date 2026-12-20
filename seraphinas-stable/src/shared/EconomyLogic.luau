@@ -109,6 +109,7 @@ function EconomyLogic.CreateDefaultPlayerData(nowTime: number?): PlayerData
 		Treats = treats,
 		UnlockedTack = createDefaultUnlockedTack(),
 		ProcessedReceipts = {},
+		SchoolCircuitsCompleted = 0,
 		LastSavedAt = now,
 	}
 end
@@ -346,6 +347,7 @@ function EconomyLogic.SanitizePlayerData(raw: any, nowTime: number?): PlayerData
 		)
 	)
 	result.HasClaimedStarter = raw.HasClaimedStarter == true
+	result.SchoolCircuitsCompleted = sanitizeNonNegInt(raw.SchoolCircuitsCompleted, 0)
 	result.LastSavedAt = sanitizeNonNegInt(raw.LastSavedAt, now)
 
 	-- Sanitize Treats (ignore unknown treats, ensure non-negative integers)

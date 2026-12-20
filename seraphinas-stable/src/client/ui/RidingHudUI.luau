@@ -83,25 +83,39 @@ function RidingHudUI.Init(deps: UIDeps)
 		Name = "GaitButton",
 		BackgroundColor3 = Theme.WarmGold,
 		TextColor3 = Theme.Ink,
-		Size = UDim2.fromOffset(92, 46),
+		Size = UDim2.fromOffset(82, 46),
 		CornerRadius = Theme.RadiusMedium,
-		TextSize = 15,
+		TextSize = 14,
 		LayoutOrder = 1,
 	})
 	gaitBtn.MouseButton1Click:Connect(function()
 		deps.Riding.CycleGait()
 	end)
 
+	-- Riding School Memory Circuit button
+	local schoolBtn = Theme.CreateButton(dock, "School", {
+		Name = "SchoolCircuitButton",
+		BackgroundColor3 = Theme.SkyBlue,
+		TextColor3 = Theme.White,
+		Size = UDim2.fromOffset(74, 46),
+		CornerRadius = Theme.RadiusMedium,
+		TextSize = 13,
+		LayoutOrder = 2,
+	})
+	schoolBtn.MouseButton1Click:Connect(function()
+		deps.OpenPanel("SchoolCircuit")
+	end)
+
 	-- Center: Horse name + Stamina bar
 	local centerCol = Instance.new("Frame")
 	centerCol.Name = "CenterColumn"
 	centerCol.BackgroundTransparency = 1
-	centerCol.Size = UDim2.new(1, -330, 1, 0)
-	centerCol.LayoutOrder = 2
+	centerCol.Size = UDim2.new(1, -402, 1, 0)
+	centerCol.LayoutOrder = 3
 	centerCol.Parent = dock
 
 	local centerConstraint = Instance.new("UISizeConstraint")
-	centerConstraint.MinSize = Vector2.new(95, 44)
+	centerConstraint.MinSize = Vector2.new(75, 44)
 	centerConstraint.Parent = centerCol
 
 	local horseTitle = Instance.new("TextLabel")
@@ -128,11 +142,11 @@ function RidingHudUI.Init(deps: UIDeps)
 		Name = "JumpButton",
 		BackgroundColor3 = Theme.MeadowSage,
 		TextColor3 = Theme.White,
-		Size = UDim2.fromOffset(122, 48),
+		Size = UDim2.fromOffset(118, 48),
 		CornerRadius = Theme.RadiusMedium,
 		TextSize = 14,
 		TextWrapped = true,
-		LayoutOrder = 3,
+		LayoutOrder = 4,
 	})
 
 	-- Dismount button
@@ -140,10 +154,10 @@ function RidingHudUI.Init(deps: UIDeps)
 		Name = "DismountButton",
 		BackgroundColor3 = Theme.SoftRose,
 		TextColor3 = Theme.White,
-		Size = UDim2.fromOffset(88, 46),
+		Size = UDim2.fromOffset(84, 46),
 		CornerRadius = Theme.RadiusMedium,
-		TextSize = 14,
-		LayoutOrder = 4,
+		TextSize = 13,
+		LayoutOrder = 5,
 	})
 
 	-- Subtle desktop key hints

@@ -9,6 +9,7 @@ local REMOTE_NAMES = {
 	"Notification",
 	"OpenUI",
 	"TrailCoinCollected",
+	"SchoolCircuitState",
 
 	-- Client -> Server
 	"ClientReady",
@@ -28,6 +29,7 @@ local REMOTE_NAMES = {
 	"SetHorseAnimState",
 	"HurdleCleared",
 	"RequestProductPurchase",
+	"SchoolCircuitAction",
 }
 
 export type RemoteMap = {
@@ -36,6 +38,7 @@ export type RemoteMap = {
 	Notification: RemoteEvent,
 	OpenUI: RemoteEvent,
 	TrailCoinCollected: RemoteEvent,
+	SchoolCircuitState: RemoteEvent,
 
 	ClientReady: RemoteEvent,
 	ClaimStarter: RemoteEvent,
@@ -54,6 +57,7 @@ export type RemoteMap = {
 	SetHorseAnimState: RemoteEvent,
 	HurdleCleared: RemoteEvent,
 	RequestProductPurchase: RemoteEvent,
+	SchoolCircuitAction: RemoteEvent,
 }
 
 local Remotes = {

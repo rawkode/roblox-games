@@ -9,6 +9,7 @@ export type UIDeps = {
 	State: any,
 	Riding: any,
 	Remotes: any,
+	SchoolCircuit: any?,
 	OpenPanel: (panelName: string?, context: any?) -> (),
 }
 

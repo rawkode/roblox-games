@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local SchoolCircuitLogic = require(ReplicatedStorage.Shared.SchoolCircuitLogic)
 
 local WorldBuilder = {}
 
@@ -522,7 +523,17 @@ local function clearPreviousWorld()
 		baseplate:Destroy()
 	end
 
-	for _, name in { "SeraphinaWorld", "StablePlots", "ArenaHurdles", "TrailCoins", "Horses", "FX" } do
+	for _, name in
+		{
+			"SeraphinaWorld",
+			"StablePlots",
+			"ArenaHurdles",
+			"SchoolMarkers",
+			"TrailCoins",
+			"Horses",
+			"FX",
+		}
+	do
 		local existing = Workspace:FindFirstChild(name)
 		if existing then
 			existing:Destroy()
@@ -1386,6 +1397,197 @@ local function buildArena(worldFolder: Folder)
 			* CFrame.Angles(0, math.rad(layout.Yaw), 0)
 		buildHurdle(hurdlesFolder, i, hurdleCF, HURDLE_COLORS[((i - 1) % #HURDLE_COLORS) + 1])
 	end
+
+	-- 8 Dressage School Letter Markers inside Workspace.SchoolMarkers (A, K, E, H, C, M, B, F)
+	local markersFolder = Instance.new("Folder")
+	markersFolder.Name = "SchoolMarkers"
+	markersFolder.Parent = Workspace
+
+	for idx, marker in SchoolCircuitLogic.Markers do
+		local pos = center + Vector3.new(marker.Offset[1], 0, marker.Offset[3])
+		local markerColor = Color3.fromRGB(marker.Color[1], marker.Color[2], marker.Color[3])
+		local markerModel = Instance.new("Model")
+		markerModel.Name = "Marker_" .. marker.Letter
+		markerModel:SetAttribute("Letter", marker.Letter)
+		markerModel:SetAttribute("MarkerIndex", idx)
+		markerModel:SetAttribute("MarkerName", marker.Name)
+		markerModel.Parent = markersFolder
+
+		local ringPad = makePart(
+			markerModel,
+			"RingPad",
+			Vector3.new(0.16, 10, 10),
+			CFrame.new(pos.X, 0.22, pos.Z) * CFrame.Angles(0, 0, math.rad(90)),
+			COLORS.Cream,
+			Enum.Material.SmoothPlastic,
+			false
+		)
+		ringPad.Shape = Enum.PartType.Cylinder
+		ringPad.Transparency = 0.25
+		ringPad:SetAttribute("Letter", marker.Letter)
+		ringPad:SetAttribute("MarkerIndex", idx)
+
+		local ringAccent = makePart(
+			markerModel,
+			"RingAccent",
+			Vector3.new(0.18, 8.6, 8.6),
+			CFrame.new(pos.X, 0.23, pos.Z) * CFrame.Angles(0, 0, math.rad(90)),
+			markerColor,
+			Enum.Material.SmoothPlastic,
+			false
+		)
+		ringAccent.Shape = Enum.PartType.Cylinder
+		ringAccent.Transparency = 0.55
+
+		local beacon = makePart(
+			markerModel,
+			"BeaconColumn",
+			Vector3.new(16, 3.6, 3.6),
+			CFrame.new(pos.X, 8.2, pos.Z) * CFrame.Angles(0, 0, math.rad(90)),
+			markerColor,
+			Enum.Material.Neon,
+			false
+		)
+		beacon.Shape = Enum.PartType.Cylinder
+		beacon.Transparency = 1
+		beacon.CastShadow = false
+
+		local stepGui = Instance.new("BillboardGui")
+		stepGui.Name = "StepBillboard"
+		stepGui.Enabled = false
+		stepGui.Adornee = beacon
+		stepGui.Size = UDim2.fromOffset(140, 42)
+		stepGui.StudsOffset = Vector3.new(0, 3, 0)
+		stepGui.AlwaysOnTop = true
+		stepGui.MaxDistance = 140
+		stepGui.Parent = beacon
+
+		local stepLabel = Instance.new("TextLabel")
+		stepLabel.Name = "Label"
+		stepLabel.BackgroundTransparency = 1
+		stepLabel.Size = UDim2.fromScale(1, 1)
+		stepLabel.Font = Enum.Font.FredokaOne
+		stepLabel.Text = ""
+		stepLabel.TextColor3 = COLORS.Gold
+		stepLabel.TextStrokeColor3 = COLORS.BarnDarkWood
+		stepLabel.TextStrokeTransparency = 0.2
+		stepLabel.TextScaled = true
+		stepLabel.Parent = stepGui
+
+		-- Dressage letter post placed 5.2 studs outward from the ring so horses never bump into it
+		local outward = Vector3.new(pos.X - center.X, 0, pos.Z - center.Z)
+		outward = if outward.Magnitude > 0.01 then outward.Unit else Vector3.new(0, 0, 1)
+		local postPos = pos + outward * 5.2
+		local postCF = CFrame.lookAt(postPos, Vector3.new(center.X, postPos.Y, center.Z))
+
+		local postModel = Instance.new("Model")
+		postModel.Name = "LetterPost"
+		postModel.Parent = markerModel
+
+		makePart(
+			postModel,
+			"Post",
+			Vector3.new(0.45, 4.6, 0.45),
+			postCF * CFrame.new(0, 2.3, 0),
+			COLORS.BarnDarkWood,
+			Enum.Material.Wood
+		)
+		local letterBoard = makePart(
+			postModel,
+			"LetterBoard",
+			Vector3.new(2.6, 2.6, 0.35),
+			postCF * CFrame.new(0, 4.8, 0),
+			COLORS.WhiteFence,
+			Enum.Material.WoodPlanks
+		)
+		makePart(
+			postModel,
+			"LetterTrim",
+			Vector3.new(2.7, 0.35, 0.42),
+			postCF * CFrame.new(0, 6.2, 0),
+			markerColor,
+			Enum.Material.SmoothPlastic
+		)
+		addSurfaceText(
+			letterBoard,
+			Enum.NormalId.Front,
+			"LabelFront",
+			marker.Letter,
+			COLORS.BarnDarkWood,
+			COLORS.WhiteFence,
+			0
+		)
+		addSurfaceText(
+			letterBoard,
+			Enum.NormalId.Back,
+			"LabelBack",
+			marker.Letter,
+			COLORS.BarnDarkWood,
+			COLORS.WhiteFence,
+			0
+		)
+	end
+
+	-- RidingSchoolBoard outside the Arena South Gate
+	local boardCF = baseCF * CFrame.new(-14.5, 0, halfD + 3.5)
+	local boardModel = Instance.new("Model")
+	boardModel.Name = "RidingSchoolBoard"
+	boardModel.Parent = arena
+
+	makePart(
+		boardModel,
+		"PostL",
+		Vector3.new(0.48, 5.4, 0.48),
+		boardCF * CFrame.new(-2.4, 2.7, 0),
+		COLORS.BarnDarkWood,
+		Enum.Material.Wood
+	)
+	makePart(
+		boardModel,
+		"PostR",
+		Vector3.new(0.48, 5.4, 0.48),
+		boardCF * CFrame.new(2.4, 2.7, 0),
+		COLORS.BarnDarkWood,
+		Enum.Material.Wood
+	)
+	local boardPanel = makePart(
+		boardModel,
+		"BoardPanel",
+		Vector3.new(5.6, 2.8, 0.35),
+		boardCF * CFrame.new(0, 4.1, 0),
+		COLORS.Cream,
+		Enum.Material.WoodPlanks
+	)
+	makePart(
+		boardModel,
+		"BoardTrim",
+		Vector3.new(5.85, 0.36, 0.44),
+		boardCF * CFrame.new(0, 5.6, 0),
+		COLORS.Gold,
+		Enum.Material.SmoothPlastic
+	)
+	addSurfaceText(
+		boardPanel,
+		Enum.NormalId.Front,
+		"LabelFront",
+		"Riding School\nMemory Circuit",
+		COLORS.BarnDarkWood,
+		COLORS.Cream,
+		0
+	)
+	addSurfaceText(
+		boardPanel,
+		Enum.NormalId.Back,
+		"LabelBack",
+		"Riding School\nMemory Circuit",
+		COLORS.BarnDarkWood,
+		COLORS.Cream,
+		0
+	)
+	addPrompt(boardPanel, "Riding School Test", "School Memory Circuit", {
+		Action = "OpenPanel",
+		Panel = "SchoolCircuit",
+	})
 end
 
 local function trailPoint(t: number): Vector3

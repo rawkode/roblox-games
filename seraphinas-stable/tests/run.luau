@@ -68,6 +68,7 @@ local function createModuleLoader()
 		"Remotes",
 		"MonetizationConfig",
 		"MonetizationLogic",
+		"SchoolCircuitLogic",
 	}
 	for _, name in moduleNames do
 		local node = {
@@ -161,6 +162,7 @@ local SessionDataLogic = loadShared("SessionDataLogic")
 local RateLimiter = loadShared("RateLimiter")
 local MonetizationConfig = loadShared("MonetizationConfig")
 local MonetizationLogic = loadShared("MonetizationLogic")
+local SchoolCircuitLogic = loadShared("SchoolCircuitLogic")
 
 -- Confirm Remotes.luau compiles cleanly without executing Roblox globals at top level
 local remotesSource = fs.readFile(SHARED_DIR .. "/Remotes.luau")
@@ -764,10 +766,10 @@ end)
 -- Remotes contract test
 -- =====================================================================
 
-test("Remotes: exports InitServer, WaitClient, and all 22 RemoteEvents", function()
+test("Remotes: exports InitServer, WaitClient, and all 24 RemoteEvents", function()
 	assertEqual(type(Remotes.InitServer), "function")
 	assertEqual(type(Remotes.WaitClient), "function")
-	assertEqual(#Remotes.REMOTE_NAMES, 22)
+	assertEqual(#Remotes.REMOTE_NAMES, 24)
 
 	local expected = {
 		StateSync = true,
@@ -775,6 +777,7 @@ test("Remotes: exports InitServer, WaitClient, and all 22 RemoteEvents", functio
 		Notification = true,
 		OpenUI = true,
 		TrailCoinCollected = true,
+		SchoolCircuitState = true,
 		ClientReady = true,
 		ClaimStarter = true,
 		PerformCare = true,
@@ -792,6 +795,7 @@ test("Remotes: exports InitServer, WaitClient, and all 22 RemoteEvents", functio
 		SetHorseAnimState = true,
 		HurdleCleared = true,
 		RequestProductPurchase = true,
+		SchoolCircuitAction = true,
 	}
 	for _, name in Remotes.REMOTE_NAMES do
 		assertTrue(expected[name], "unexpected remote: " .. name)
@@ -1239,6 +1243,97 @@ test(
 		assertEqual(#(sanitized.ProcessedReceipts or {}), 2)
 		assertEqual((sanitized.ProcessedReceipts :: { string })[1], "a")
 		assertEqual((sanitized.ProcessedReceipts :: { string })[2], "b")
+	end
+)
+
+-- =====================================================================
+-- SchoolCircuitLogic Tests
+-- =====================================================================
+
+test("SchoolCircuitLogic: 8 dressage markers, 3 difficulties, and sequence generation", function()
+	assertEqual(#SchoolCircuitLogic.Markers, 8)
+	local expected =
+		{ A = true, K = true, E = true, H = true, C = true, M = true, B = true, F = true }
+	for _, m in SchoolCircuitLogic.Markers do
+		assertTrue(expected[m.Letter], "valid letter: " .. m.Letter)
+		expected[m.Letter] = nil
+		assertEqual(SchoolCircuitLogic.MarkersByLetter[m.Letter], m)
+		assertRGB(m.Color, m.Letter)
+	end
+	assertEqual(next(expected), nil, "all 8 dressage letters present")
+
+	assertEqual(#SchoolCircuitLogic.Difficulties, 3)
+	for _, d in SchoolCircuitLogic.Difficulties do
+		assertTrue(
+			d.Length >= 4 and d.BaseCoins > 0 and d.PerfectBonusCoins > 0 and d.BondReward > 0
+		)
+	end
+
+	for _, len in { 4, 6, 8 } do
+		local seq = SchoolCircuitLogic.GenerateSequence(len)
+		assertEqual(#seq, len)
+		assertTrue(seq[1] == "A" or seq[1] == "K" or seq[1] == "F", "starts in South entry half")
+		for i = 1, #seq do
+			assertTrue(SchoolCircuitLogic.MarkersByLetter[seq[i]] ~= nil)
+			if i > 1 then
+				assertTrue(seq[i] ~= seq[i - 1], "no consecutive duplicate markers")
+			end
+		end
+	end
+end)
+
+test(
+	"SchoolCircuitLogic: session lifecycle, peek, mistakes, perfect bonus, and snapshot hiding",
+	function()
+		local seq = { "A", "K", "E", "C" }
+		local s = SchoolCircuitLogic.CreateSession(1, "pony_club", seq, 1000)
+		assertTrue(s ~= nil)
+		local session = s :: any
+
+		-- Teaching snapshot exposes sequence; touching ignored during Teaching
+		local teachSnap = SchoolCircuitLogic.BuildClientSnapshot(session)
+		assertTrue(teachSnap.Sequence ~= nil and #teachSnap.Sequence == 4)
+		assertEqual(SchoolCircuitLogic.EvaluateMarkerStep(session, "A").Result, "ignored")
+
+		assertTrue(SchoolCircuitLogic.BeginRepeat(session))
+		-- Repeating snapshot hides upcoming sequence
+		local repeatSnap = SchoolCircuitLogic.BuildClientSnapshot(session)
+		assertEqual(repeatSnap.Sequence, nil)
+
+		-- Step 1 correct; lingering on A is ignored (not a mistake)
+		assertEqual(SchoolCircuitLogic.EvaluateMarkerStep(session, "A").Result, "correct")
+		assertEqual(SchoolCircuitLogic.EvaluateMarkerStep(session, "A").Result, "ignored")
+		assertEqual(session.Mistakes, 0)
+
+		-- Complete cleanly -> Perfect Memory bonus
+		assertEqual(SchoolCircuitLogic.EvaluateMarkerStep(session, "K").Result, "correct")
+		assertEqual(SchoolCircuitLogic.EvaluateMarkerStep(session, "E").Result, "correct")
+		local done = SchoolCircuitLogic.EvaluateMarkerStep(session, "C")
+		assertEqual(done.Result, "completed")
+		assertEqual(done.PerfectBonus, 25)
+		assertEqual(done.CoinsReward, 75)
+		assertEqual(done.BondReward, 18)
+
+		-- Peek works once and forfeits Perfect Bonus; 3 mistakes fails round
+		local s2 = SchoolCircuitLogic.CreateSession(2, "pony_club", seq, 1010) :: any
+		assertTrue(SchoolCircuitLogic.BeginRepeat(s2))
+		local peekOk = SchoolCircuitLogic.RequestReplayDemo(s2)
+		assertEqual(peekOk, true)
+		assertEqual(s2.Phase, "Teaching")
+		assertTrue(SchoolCircuitLogic.BeginRepeat(s2))
+		local peekAgain = SchoolCircuitLogic.RequestReplayDemo(s2)
+		assertEqual(peekAgain, false)
+
+		assertEqual(SchoolCircuitLogic.EvaluateMarkerStep(s2, "M").Result, "wrong")
+		assertEqual(SchoolCircuitLogic.EvaluateMarkerStep(s2, "F").Result, "wrong")
+		assertEqual(SchoolCircuitLogic.EvaluateMarkerStep(s2, "B").Result, "failed")
+		assertEqual(s2.Phase, "Failed")
+
+		-- EconomyLogic sanitizes SchoolCircuitsCompleted
+		local sanitized = EconomyLogic.SanitizePlayerData({ SchoolCircuitsCompleted = 7 }, 1000)
+		assertEqual(sanitized.SchoolCircuitsCompleted, 7)
+		local sanitizedNeg = EconomyLogic.SanitizePlayerData({ SchoolCircuitsCompleted = -4 }, 1000)
+		assertEqual(sanitizedNeg.SchoolCircuitsCompleted, 0)
 	end
 )
 

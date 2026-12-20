@@ -122,8 +122,48 @@ local function zeroPhysics(root: BasePart)
 	root.AssemblyAngularVelocity = Vector3.zero
 end
 
+local dismountListeners: { (player: Player) -> () } = {}
+
+function RidingService.OnDismount(cb: (player: Player) -> ())
+	table.insert(dismountListeners, cb)
+end
+
 function RidingService.GetMountedHorseId(player: Player): string?
 	return mountedByPlayer[player.UserId]
+end
+
+function RidingService.TeleportMountedHorseTo(player: Player, targetCF: CFrame): boolean
+	local mountedHorseId = mountedByPlayer[player.UserId]
+	if not mountedHorseId then
+		return false
+	end
+	local model = horseServiceRef and horseServiceRef.GetHorseModel(mountedHorseId)
+	if not model or not model.PrimaryPart then
+		return false
+	end
+
+	local halfH = model.PrimaryPart.Size.Y * 0.5
+	local groundPos = raycastGround(targetCF.Position, nil)
+	local flatLook = Vector3.new(targetCF.LookVector.X, 0, targetCF.LookVector.Z)
+	if flatLook.Magnitude < 0.01 then
+		flatLook = Vector3.new(0, 0, -1)
+	else
+		flatLook = flatLook.Unit
+	end
+	local pivotPos = Vector3.new(groundPos.X, groundPos.Y + halfH, groundPos.Z)
+	local finalCF = CFrame.lookAt(pivotPos, pivotPos + flatLook)
+
+	zeroPhysics(model.PrimaryPart)
+	model:PivotTo(finalCF)
+	local orient = model.PrimaryPart:FindFirstChild("RidingOrientation")
+	if orient and orient:IsA("AlignOrientation") then
+		orient.CFrame = finalCF
+	end
+	local vel = model.PrimaryPart:FindFirstChild("RidingVelocity")
+	if vel and vel:IsA("LinearVelocity") then
+		vel.PlaneVelocity = Vector2.zero
+	end
+	return true
 end
 
 function RidingService.ForceDismount(player: Player)
@@ -138,6 +178,10 @@ function RidingService.ForceDismount(player: Player)
 	mountedByPlayer[userId] = nil
 	if riderByHorse[horseId] == userId then
 		riderByHorse[horseId] = nil
+	end
+
+	for _, cb in dismountListeners do
+		pcall(cb, player)
 	end
 
 	local _, humanoid, charRoot = getCharacterParts(player)

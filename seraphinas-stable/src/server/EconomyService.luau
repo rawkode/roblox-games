@@ -26,6 +26,7 @@ local VALID_PANELS: { [string]: boolean } = {
 	TackShop = true,
 	Stable = true,
 	RobuxShop = true,
+	SchoolCircuit = true,
 }
 
 local EconomyService = {}
