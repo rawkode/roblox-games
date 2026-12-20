@@ -308,6 +308,10 @@ local function handleMountHorse(player: Player, payload: any)
 		return
 	end
 
+	if horseServiceRef and horseServiceRef.StopLeading then
+		horseServiceRef.StopLeading(player, true)
+	end
+
 	if data.ActiveHorseId ~= horseId then
 		data.ActiveHorseId = horseId
 		dataServiceRef.MarkDirty(player)
@@ -402,6 +406,22 @@ local function handleWhistleHorse(player: Player, payload: any)
 			)
 		end
 		return
+	end
+
+	if
+		horseServiceRef
+		and horseServiceRef.GetLedHorseId
+		and horseServiceRef.GetLedHorseId(player) == targetHorse.Id
+	then
+		dataServiceRef.Notify(
+			player,
+			targetHorse.Name .. " is already walking right beside you!",
+			"info"
+		)
+		return
+	end
+	if horseServiceRef and horseServiceRef.StopLeadingHorse then
+		horseServiceRef.StopLeadingHorse(targetHorse.Id, true)
 	end
 
 	local _, _, charRoot = getCharacterParts(player)
@@ -504,6 +524,9 @@ local function handleTeleportHome(player: Player)
 	if charRoot then
 		charRoot.AssemblyLinearVelocity = Vector3.zero
 		charRoot.CFrame = homeCF * CFrame.new(0, 3, 0)
+		if horseServiceRef and horseServiceRef.MoveLedHorseNear then
+			horseServiceRef.MoveLedHorseNear(player, homeCF)
+		end
 		dataServiceRef.Notify(player, "Welcome back to your stable!", "success")
 	end
 end

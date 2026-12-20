@@ -766,10 +766,10 @@ end)
 -- Remotes contract test
 -- =====================================================================
 
-test("Remotes: exports InitServer, WaitClient, and all 24 RemoteEvents", function()
+test("Remotes: exports InitServer, WaitClient, and all 26 RemoteEvents", function()
 	assertEqual(type(Remotes.InitServer), "function")
 	assertEqual(type(Remotes.WaitClient), "function")
-	assertEqual(#Remotes.REMOTE_NAMES, 24)
+	assertEqual(#Remotes.REMOTE_NAMES, 26)
 
 	local expected = {
 		StateSync = true,
@@ -796,6 +796,8 @@ test("Remotes: exports InitServer, WaitClient, and all 24 RemoteEvents", functio
 		HurdleCleared = true,
 		RequestProductPurchase = true,
 		SchoolCircuitAction = true,
+		ToggleLeadHorse = true,
+		ReturnHorseToStall = true,
 	}
 	for _, name in Remotes.REMOTE_NAMES do
 		assertTrue(expected[name], "unexpected remote: " .. name)

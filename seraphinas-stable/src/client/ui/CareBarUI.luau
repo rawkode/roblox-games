@@ -51,8 +51,64 @@ function CareBarUI.Init(deps: UIDeps)
 
 	local rootConstraint = Instance.new("UISizeConstraint")
 	rootConstraint.MinSize = Vector2.new(290, 90)
-	rootConstraint.MaxSize = Vector2.new(660, 190)
+	rootConstraint.MaxSize = Vector2.new(780, 190)
 	rootConstraint.Parent = container
+
+	-- Persistent Leading status bar (stays visible even if player walks ahead of horse)
+	local leadingBar = Theme.CreateCard(container, {
+		Name = "LeadingStatusBar",
+		BackgroundColor3 = Theme.Cream,
+		StrokeColor = Theme.WarmGold,
+		StrokeThickness = 2.2,
+		StrokeTransparency = 0.12,
+		CornerRadius = Theme.RadiusPill,
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.fromScale(0.5, 1),
+		Size = UDim2.fromOffset(0, 46),
+		ZIndex = 4,
+	})
+	leadingBar.AutomaticSize = Enum.AutomaticSize.X
+	leadingBar.Visible = false
+	Theme.AddPadding(leadingBar, 6, 6, 12, 10)
+
+	local leadingLayout = Instance.new("UIListLayout")
+	leadingLayout.FillDirection = Enum.FillDirection.Horizontal
+	leadingLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	leadingLayout.Padding = UDim.new(0, 8)
+	leadingLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	leadingLayout.Parent = leadingBar
+
+	local leadingLabel = Instance.new("TextLabel")
+	leadingLabel.Name = "LeadingLabel"
+	leadingLabel.BackgroundTransparency = 1
+	leadingLabel.AutomaticSize = Enum.AutomaticSize.X
+	leadingLabel.Size = UDim2.fromOffset(0, 28)
+	leadingLabel.Font = Theme.FontHeading
+	leadingLabel.Text = "Leading"
+	leadingLabel.TextColor3 = Theme.Ink
+	leadingLabel.TextSize = 14
+	leadingLabel.LayoutOrder = 1
+	leadingLabel.Parent = leadingBar
+
+	local leadingReleaseBtn = Theme.CreateButton(leadingBar, "Release", {
+		Name = "LeadingReleaseButton",
+		BackgroundColor3 = Theme.SoftRose,
+		TextColor3 = Theme.White,
+		Size = UDim2.fromOffset(74, 32),
+		CornerRadius = Theme.RadiusPill,
+		TextSize = 12,
+		LayoutOrder = 2,
+	})
+
+	local leadingToStallBtn = Theme.CreateButton(leadingBar, "To Stall", {
+		Name = "LeadingToStallButton",
+		BackgroundColor3 = Theme.HoneyWoodDark,
+		TextColor3 = Theme.White,
+		Size = UDim2.fromOffset(74, 32),
+		CornerRadius = Theme.RadiusPill,
+		TextSize = 12,
+		LayoutOrder = 3,
+	})
 
 	-- Inline Treat Picker popover (floats cleanly above care dock)
 	local treatPopover = Theme.CreateCard(container, {
@@ -118,7 +174,7 @@ function CareBarUI.Init(deps: UIDeps)
 	local ownedTitle = Instance.new("TextLabel")
 	ownedTitle.Name = "HorseTitle"
 	ownedTitle.BackgroundTransparency = 1
-	ownedTitle.Size = UDim2.fromScale(0.65, 1)
+	ownedTitle.Size = UDim2.fromScale(0.58, 1)
 	ownedTitle.Font = Theme.FontHeading
 	ownedTitle.Text = ""
 	ownedTitle.TextColor3 = Theme.Ink
@@ -131,9 +187,9 @@ function CareBarUI.Init(deps: UIDeps)
 	ownedHint.BackgroundTransparency = 1
 	ownedHint.AnchorPoint = Vector2.new(1, 0)
 	ownedHint.Position = UDim2.fromScale(1, 0)
-	ownedHint.Size = UDim2.fromScale(0.35, 1)
+	ownedHint.Size = UDim2.fromScale(0.42, 1)
 	ownedHint.Font = Theme.FontBold
-	ownedHint.Text = "E: Quick Ride"
+	ownedHint.Text = "E: Ride  •  L: Lead"
 	ownedHint.TextColor3 = Theme.MutedInk
 	ownedHint.TextSize = 11
 	ownedHint.TextXAlignment = Enum.TextXAlignment.Right
@@ -438,13 +494,50 @@ function CareBarUI.Init(deps: UIDeps)
 		end
 	end)
 
-	makeDockBtn("Tack", Theme.Lavender, Theme.White, 74, 7, function()
+	local LEAD_COLOR = Color3.fromRGB(214, 162, 92)
+
+	local leadBtn = makeDockBtn("Lead", LEAD_COLOR, Theme.White, 76, 7, function()
+		if not currentHorse or not currentHorse.IsOwned then
+			return
+		end
+		closeTreatPicker()
+		cancelBrush()
+		if deps.Remotes.ToggleLeadHorse then
+			deps.Remotes.ToggleLeadHorse:FireServer({ HorseId = currentHorse.HorseId })
+		end
+	end)
+
+	makeDockBtn("To Stall", Theme.HoneyWoodDark, Theme.White, 80, 8, function()
+		if not currentHorse or not currentHorse.IsOwned then
+			return
+		end
+		closeTreatPicker()
+		cancelBrush()
+		if deps.Remotes.ReturnHorseToStall then
+			deps.Remotes.ReturnHorseToStall:FireServer({ HorseId = currentHorse.HorseId })
+		end
+	end)
+
+	makeDockBtn("Tack", Theme.Lavender, Theme.White, 74, 9, function()
 		if not currentHorse or not currentHorse.IsOwned then
 			return
 		end
 		closeTreatPicker()
 		cancelBrush()
 		deps.OpenPanel("TackShop", { HorseId = currentHorse.HorseId })
+	end)
+
+	leadingReleaseBtn.MouseButton1Click:Connect(function()
+		if deps.Remotes.ToggleLeadHorse then
+			deps.Remotes.ToggleLeadHorse:FireServer({})
+		end
+	end)
+
+	leadingToStallBtn.MouseButton1Click:Connect(function()
+		local ledId = deps.State.GetLedHorseId()
+		if ledId and deps.Remotes.ReturnHorseToStall then
+			deps.Remotes.ReturnHorseToStall:FireServer({ HorseId = ledId })
+		end
 	end)
 
 	petOtherBtn.MouseButton1Click:Connect(function()
@@ -463,17 +556,33 @@ function CareBarUI.Init(deps: UIDeps)
 		end
 	end)
 
-	-- Quick-mount keybind (E) for nearest owned horse
+	-- Quick-mount (E) and Lead toggle (L) keybinds
 	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
 		if gameProcessed or UserInputService:GetFocusedTextBox() ~= nil then
 			return
 		end
+		if deps.State.GetMountedHorseId() ~= nil then
+			return
+		end
 		if input.KeyCode == Enum.KeyCode.E then
-			if currentHorse and currentHorse.IsOwned and deps.State.GetMountedHorseId() == nil then
+			if currentHorse and currentHorse.IsOwned then
 				closeTreatPicker()
 				cancelBrush()
 				if deps.Remotes.MountHorse then
 					deps.Remotes.MountHorse:FireServer({ HorseId = currentHorse.HorseId })
+				end
+			end
+		elseif input.KeyCode == Enum.KeyCode.L then
+			local ledId = deps.State.GetLedHorseId()
+			if ledId and (not currentHorse or currentHorse.HorseId == ledId) then
+				if deps.Remotes.ToggleLeadHorse then
+					deps.Remotes.ToggleLeadHorse:FireServer({})
+				end
+			elseif currentHorse and currentHorse.IsOwned then
+				closeTreatPicker()
+				cancelBrush()
+				if deps.Remotes.ToggleLeadHorse then
+					deps.Remotes.ToggleLeadHorse:FireServer({ HorseId = currentHorse.HorseId })
 				end
 			end
 		end
@@ -551,12 +660,50 @@ function CareBarUI.Init(deps: UIDeps)
 		petBtn.BackgroundTransparency = if isOnCooldown(horseId, "Pet") then 0.45 else 0
 	end
 
+	local function refreshLeadingVisuals(nearest: NearbyHorse?)
+		local ledId = deps.State.GetLedHorseId()
+		local mountedId = deps.State.GetMountedHorseId()
+		local isLeading = ledId ~= nil and mountedId == nil
+
+		if nearest and nearest.IsOwned then
+			if ledId == nearest.HorseId then
+				leadBtn.Text = "Release"
+				Theme.SetButtonStyle(leadBtn, Theme.SoftRose, Theme.White, true)
+			else
+				leadBtn.Text = "Lead"
+				Theme.SetButtonStyle(leadBtn, LEAD_COLOR, Theme.White, true)
+			end
+		end
+
+		if isLeading then
+			local ledHorse = deps.State.GetHorseById(ledId)
+			local ledName = if ledHorse then ledHorse.Name else "Horse"
+			leadingLabel.Text = "Leading " .. ledName
+			if not nearest then
+				container.Visible = true
+				ownedDock.Visible = false
+				otherDock.Visible = false
+				leadingBar.Position = UDim2.fromScale(0.5, 1)
+				leadingBar.Visible = true
+			else
+				leadingBar.Position = UDim2.new(0.5, 0, 1, -92)
+				leadingBar.Visible = not treatPopover.Visible and not brushOverlay.Visible
+			end
+		else
+			leadingBar.Visible = false
+			if not nearest then
+				container.Visible = false
+			end
+		end
+	end
+
 	ownedHint.Visible = not (UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled)
 
 	deps.State.OnStateChanged(function()
 		if treatPickerOpen then
 			rebuildTreatPicker()
 		end
+		refreshLeadingVisuals(currentHorse)
 	end)
 
 	-- Poll nearby horses every 0.15s
@@ -572,15 +719,13 @@ function CareBarUI.Init(deps: UIDeps)
 			end
 
 			currentHorse = nearest
-			if not nearest then
-				container.Visible = false
-			elseif nearest.IsOwned then
+			if nearest and nearest.IsOwned then
 				container.Visible = true
 				ownedDock.Visible = true
 				otherDock.Visible = false
 				ownedTitle.Text = nearest.HorseName
 				refreshCooldownVisuals(nearest.HorseId)
-			else
+			elseif nearest then
 				container.Visible = true
 				ownedDock.Visible = false
 				otherDock.Visible = true
@@ -589,6 +734,7 @@ function CareBarUI.Init(deps: UIDeps)
 					then 0.45
 					else 0
 			end
+			refreshLeadingVisuals(nearest)
 
 			task.wait(POLL_INTERVAL)
 		end

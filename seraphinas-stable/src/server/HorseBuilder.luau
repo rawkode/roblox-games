@@ -1401,6 +1401,13 @@ local function buildProceduralModel(
 		CFrame.new(0, -headH * 0.18, -headLen * 0.48) * CFrame.Angles(math.rad(-8), 0, 0)
 	)
 
+	-- Halter chin attachment for lead rope Beam
+	local leadAtt = Instance.new("Attachment")
+	leadAtt.Name = "LeadAttachment"
+	leadAtt.Position = Vector3.new(0, -headH * 0.30, -headLen * 0.08)
+	leadAtt.Axis = Vector3.new(0, -1, 0)
+	leadAtt.Parent = muzzle
+
 	-- Cute tiny nostrils
 	for _, side in { -1, 1 } do
 		local nostril = createSpecialPart(
@@ -2016,6 +2023,7 @@ function HorseBuilder.BuildHorse(
 	-- Initial attributes before syncing dynamic stats
 	model:SetAttribute("OwnerUserId", ownerUserId)
 	model:SetAttribute("RiderUserId", 0)
+	model:SetAttribute("LeaderUserId", 0)
 	model:SetAttribute("AnimState", "Idle")
 
 	HorseBuilder.SyncAttributes(model, horseData)

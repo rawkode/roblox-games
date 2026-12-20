@@ -50,6 +50,7 @@ local remotesRef: RemoteMap? = nil
 local getPlotIndexFn: ((player: Player) -> number?)? = nil
 local getMountedHorseIdFn: ((player: Player) -> string?)? = nil
 local getDirtyStallsFn: ((player: Player) -> { [number]: boolean }?)? = nil
+local getLedHorseIdFn: ((player: Player) -> string?)? = nil
 
 local dataStore: DataStore? = nil
 local dataStoreAvailable = true
@@ -406,7 +407,8 @@ end
 function DataService.SetContextGetters(
 	plotIndexGetter: ((player: Player) -> number?)?,
 	mountedHorseIdGetter: ((player: Player) -> string?)?,
-	dirtyStallsGetter: ((player: Player) -> { [number]: boolean }?)?
+	dirtyStallsGetter: ((player: Player) -> { [number]: boolean }?)?,
+	ledHorseIdGetter: ((player: Player) -> string?)?
 )
 	if plotIndexGetter ~= nil then
 		getPlotIndexFn = plotIndexGetter
@@ -416,6 +418,9 @@ function DataService.SetContextGetters(
 	end
 	if dirtyStallsGetter ~= nil then
 		getDirtyStallsFn = dirtyStallsGetter
+	end
+	if ledHorseIdGetter ~= nil then
+		getLedHorseIdFn = ledHorseIdGetter
 	end
 end
 
@@ -646,11 +651,13 @@ function DataService.SyncClient(player: Player, extra: { [string]: any }?)
 	local plotIndex: number? = if getPlotIndexFn then getPlotIndexFn(player) else nil
 	local mountedHorseId: string? = if getMountedHorseIdFn then getMountedHorseIdFn(player) else nil
 	local dirtyStalls = if getDirtyStallsFn then getDirtyStallsFn(player) else {}
+	local ledHorseId: string? = if getLedHorseIdFn then getLedHorseIdFn(player) else nil
 
 	local payload: { [string]: any } = {
 		Data = data,
 		PlotIndex = plotIndex,
 		MountedHorseId = mountedHorseId,
+		LedHorseId = ledHorseId,
 		IsOwner = MonetizationConfig.IsOwner(player),
 		DirtyStalls = dirtyStalls,
 	}

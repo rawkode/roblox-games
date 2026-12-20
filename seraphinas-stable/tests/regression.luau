@@ -310,6 +310,7 @@ local plotStub = {
 	UpdateStallNameplate = function() end,
 	UpdateUnlockedStalls = function() end,
 }
+local realSpawnSingleHorse = horseService.SpawnSingleHorse
 horseService.SpawnSingleHorse = function()
 	return {}
 end
@@ -903,6 +904,238 @@ end
 expect(
 	"Dismount cancels active Riding School circuit",
 	schoolService.GetSession(schoolPlayer) == nil,
+	true
+)
+
+-- 11. Horse Leading (lead rope Beam, ownership, range, Heartbeat follow, release) & Return to Stall
+services.Workspace = worldWorkspace
+services.ReplicatedStorage.FindFirstChild = function()
+	return nil
+end
+services.Players.GetPlayers = function()
+	return {}
+end
+roblox.implementMethod("Model", "PivotTo", function(self: any, cf: any)
+	if self.PrimaryPart then
+		self.PrimaryPart.CFrame = cf
+	end
+end)
+moduleCache[serverNodes.HorseBuilder] = nil
+moduleCache[serverNodes.HorseService] = nil
+horseService = loadModule(serverNodes.HorseService)
+local _unusedRealSpawn = realSpawnSingleHorse
+
+local leadPlayerData = dataService.LoadPlayer({ UserId = 88 })
+local strangerData = dataService.LoadPlayer({ UserId = 89 })
+local _ = strangerData
+local leadHorseRec = economyLogic.CreateHorseRecord(
+	"lead_h1",
+	"Pippin",
+	"shetland_pony",
+	"chestnut",
+	"solid",
+	"pastel_rainbow",
+	1
+)
+leadHorseRec.Location = "paddock"
+table.insert(leadPlayerData.Horses, leadHorseRec)
+leadPlayerData.ActiveHorseId = "lead_h1"
+
+local leadHumanoid = roblox.Instance.new("Humanoid")
+leadHumanoid.Health = 100
+local leadCharRoot = roblox.Instance.new("Part")
+leadCharRoot.Name = "HumanoidRootPart"
+leadCharRoot.CFrame = roblox.CFrame.new(0, 3, 5)
+local leadRightHand = roblox.Instance.new("Part")
+leadRightHand.Name = "RightHand"
+leadRightHand.CFrame = roblox.CFrame.new(1, 3, 5)
+local leadCharacter = roblox.Instance.new("Model")
+leadCharacter.Name = "LeadCharacter"
+leadHumanoid.Parent = leadCharacter
+leadCharRoot.Parent = leadCharacter
+leadRightHand.Parent = leadCharacter
+
+local leadPlayer = {
+	UserId = 88,
+	Character = leadCharacter,
+	CharacterRemoving = makeSignal(),
+}
+local strangerCharRoot = roblox.Instance.new("Part")
+strangerCharRoot.Name = "HumanoidRootPart"
+strangerCharRoot.CFrame = roblox.CFrame.new(0, 3, 5)
+local strangerCharacter = roblox.Instance.new("Model")
+local strangerHum = roblox.Instance.new("Humanoid")
+strangerHum.Health = 100
+strangerHum.Parent = strangerCharacter
+strangerCharRoot.Parent = strangerCharacter
+local strangerPlayer = {
+	UserId = 89,
+	Character = strangerCharacter,
+	CharacterRemoving = makeSignal(),
+}
+
+local stallSpawnCF = roblox.CFrame.new(25, 0, -10)
+local leadPlotStub = {
+	GetPlayerPlot = function()
+		return { Model = {} }
+	end,
+	GetStallSpawnCFrame = function()
+		return stallSpawnCF
+	end,
+	GetPaddockWaypoints = function()
+		return { roblox.Vector3.new(0, 0, 0) }
+	end,
+	UpdateStallNameplate = function() end,
+	UpdateUnlockedStalls = function() end,
+}
+
+local testMountedHorseId: string? = nil
+local dismountCount = 0
+local spawnedLeadModelRef: any = nil
+local leadRidingStub = {
+	GetMountedHorseId = function()
+		return testMountedHorseId
+	end,
+	ForceDismount = function()
+		dismountCount += 1
+		testMountedHorseId = nil
+		if spawnedLeadModelRef then
+			spawnedLeadModelRef:SetAttribute("RiderUserId", 0)
+		end
+	end,
+}
+
+horseService.Init(remotes, dataService, leadPlotStub, leadRidingStub)
+local spawnedLeadModel = horseService.SpawnSingleHorse(leadPlayer, leadHorseRec)
+spawnedLeadModelRef = spawnedLeadModel
+assert(
+	spawnedLeadModel ~= nil and spawnedLeadModel.PrimaryPart ~= nil,
+	"Expected spawnedLeadModel with PrimaryPart"
+)
+
+local muzzlePart = spawnedLeadModel:FindFirstChild("Muzzle", true)
+expect(
+	"Procedural horse includes halter LeadAttachment on Muzzle",
+	muzzlePart ~= nil and muzzlePart:FindFirstChild("LeadAttachment") ~= nil,
+	true
+)
+expect(
+	"Spawned horse initializes LeaderUserId to 0",
+	spawnedLeadModel:GetAttribute("LeaderUserId"),
+	0
+)
+
+local toggleLeadFn = remotes.ToggleLeadHorse.OnServerEvent.fn
+local returnToStallFn = remotes.ReturnHorseToStall.OnServerEvent.fn
+
+-- Non-owner cannot lead
+toggleLeadFn(strangerPlayer, { HorseId = "lead_h1" })
+expect(
+	"Non-owner cannot lead another player's horse",
+	horseService.GetLedHorseId(strangerPlayer),
+	nil
+)
+expect(
+	"Non-owner lead attempt leaves LeaderUserId at 0",
+	spawnedLeadModel:GetAttribute("LeaderUserId"),
+	0
+)
+
+-- Owner too far away cannot start leading
+leadCharRoot.CFrame = roblox.CFrame.new(50, 3, 50)
+toggleLeadFn(leadPlayer, { HorseId = "lead_h1" })
+expect("Owner beyond lead range cannot attach rope", horseService.GetLedHorseId(leadPlayer), nil)
+
+-- Owner within range attaches lead rope
+leadCharRoot.CFrame = roblox.CFrame.new(0, 3, 5)
+toggleLeadFn(leadPlayer, { HorseId = "lead_h1" })
+expect("Owner within range starts leading horse", horseService.GetLedHorseId(leadPlayer), "lead_h1")
+expect(
+	"Leading sets LeaderUserId attribute on horse",
+	spawnedLeadModel:GetAttribute("LeaderUserId"),
+	88
+)
+expect(
+	"Leading creates visible LeadRopeBeam on horse",
+	spawnedLeadModel:FindFirstChild("LeadRopeBeam") ~= nil,
+	true
+)
+expect(
+	"Leading creates LeadHandAttachment on player RightHand",
+	leadRightHand:FindFirstChild("LeadHandAttachment") ~= nil,
+	true
+)
+
+-- Stepping Heartbeat pulls led horse smoothly toward walking player
+local initialHorsePos = spawnedLeadModel.PrimaryPart.CFrame.Position
+leadCharRoot.CFrame = roblox.CFrame.new(initialHorsePos.X, 3, initialHorsePos.Z + 18)
+local startDist = (leadCharRoot.CFrame.Position - initialHorsePos).Magnitude
+services.RunService.Heartbeat.fn(0.2)
+expect(
+	"Led horse enters Walk or Trot AnimState when following",
+	spawnedLeadModel:GetAttribute("AnimState") == "Trot"
+		or spawnedLeadModel:GetAttribute("AnimState") == "Walk",
+	true
+)
+for _ = 1, 5 do
+	services.RunService.Heartbeat.fn(0.2)
+end
+local afterHorsePos = spawnedLeadModel.PrimaryPart.CFrame.Position
+local afterDist = (leadCharRoot.CFrame.Position - afterHorsePos).Magnitude
+expect("Heartbeat moves led horse closer to walking player", afterDist < startDist - 4, true)
+expect(
+	"Led horse returns to Idle once caught up",
+	spawnedLeadModel:GetAttribute("AnimState"),
+	"Idle"
+)
+
+-- Toggling off releases lead rope and cleans up Beam & attachment
+toggleLeadFn(leadPlayer, { HorseId = "lead_h1" })
+expect("ToggleLeadHorse off clears LedHorseId", horseService.GetLedHorseId(leadPlayer), nil)
+expect("Release resets LeaderUserId to 0", spawnedLeadModel:GetAttribute("LeaderUserId"), 0)
+expect(
+	"Release destroys LeadRopeBeam",
+	spawnedLeadModel:FindFirstChild("LeadRopeBeam") == nil,
+	true
+)
+expect(
+	"Release destroys LeadHandAttachment",
+	leadRightHand:FindFirstChild("LeadHandAttachment") == nil,
+	true
+)
+
+-- ReturnHorseToStall while leading releases rope and sends horse to stall
+leadCharRoot.CFrame = roblox.CFrame.new(afterHorsePos.X, 3, afterHorsePos.Z + 4)
+toggleLeadFn(leadPlayer, { HorseId = "lead_h1" })
+expect(
+	"Second lead attaches before ReturnHorseToStall",
+	horseService.GetLedHorseId(leadPlayer),
+	"lead_h1"
+)
+returnToStallFn(leadPlayer, { HorseId = "lead_h1" })
+expect("ReturnHorseToStall releases lead rope", horseService.GetLedHorseId(leadPlayer), nil)
+expect("ReturnHorseToStall sets horse.Location to stall", leadHorseRec.Location, "stall")
+expect(
+	"ReturnHorseToStall moves horse to stall XZ",
+	math.abs(spawnedLeadModel.PrimaryPart.CFrame.Position.X - stallSpawnCF.Position.X) < 0.5
+		and math.abs(spawnedLeadModel.PrimaryPart.CFrame.Position.Z - stallSpawnCF.Position.Z)
+			< 0.5,
+	true
+)
+
+-- ReturnHorseToStall while mounted cleanly dismounts and returns horse to stall
+leadHorseRec.Location = "paddock"
+spawnedLeadModel:PivotTo(roblox.CFrame.new(-30, 2, -30))
+testMountedHorseId = "lead_h1"
+spawnedLeadModel:SetAttribute("RiderUserId", 88)
+returnToStallFn(leadPlayer, { HorseId = "lead_h1" })
+expect("ReturnHorseToStall while mounted triggers ForceDismount", dismountCount, 1)
+expect("ReturnHorseToStall while mounted sets Location to stall", leadHorseRec.Location, "stall")
+expect(
+	"ReturnHorseToStall while mounted moves horse to stall XZ",
+	math.abs(spawnedLeadModel.PrimaryPart.CFrame.Position.X - stallSpawnCF.Position.X) < 0.5
+		and math.abs(spawnedLeadModel.PrimaryPart.CFrame.Position.Z - stallSpawnCF.Position.Z)
+			< 0.5,
 	true
 )
 

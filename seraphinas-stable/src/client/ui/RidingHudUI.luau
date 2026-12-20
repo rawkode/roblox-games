@@ -39,8 +39,8 @@ function RidingHudUI.Init(deps: UIDeps)
 	root.Parent = gui
 
 	local rootConstraint = Instance.new("UISizeConstraint")
-	rootConstraint.MinSize = Vector2.new(300, 110)
-	rootConstraint.MaxSize = Vector2.new(660, 130)
+	rootConstraint.MinSize = Vector2.new(320, 110)
+	rootConstraint.MaxSize = Vector2.new(740, 130)
 	rootConstraint.Parent = root
 
 	local rootLayout = Instance.new("UIListLayout")
@@ -110,7 +110,7 @@ function RidingHudUI.Init(deps: UIDeps)
 	local centerCol = Instance.new("Frame")
 	centerCol.Name = "CenterColumn"
 	centerCol.BackgroundTransparency = 1
-	centerCol.Size = UDim2.new(1, -402, 1, 0)
+	centerCol.Size = UDim2.new(1, -486, 1, 0)
 	centerCol.LayoutOrder = 3
 	centerCol.Parent = dock
 
@@ -149,6 +149,17 @@ function RidingHudUI.Init(deps: UIDeps)
 		LayoutOrder = 4,
 	})
 
+	-- Return horse straight to its stall button
+	local toStallBtn = Theme.CreateButton(dock, "To Stall", {
+		Name = "ReturnToStallButton",
+		BackgroundColor3 = Theme.HoneyWood,
+		TextColor3 = Theme.White,
+		Size = UDim2.fromOffset(74, 46),
+		CornerRadius = Theme.RadiusMedium,
+		TextSize = 13,
+		LayoutOrder = 5,
+	})
+
 	-- Dismount button
 	local dismountBtn = Theme.CreateButton(dock, "Dismount", {
 		Name = "DismountButton",
@@ -157,7 +168,7 @@ function RidingHudUI.Init(deps: UIDeps)
 		Size = UDim2.fromOffset(84, 46),
 		CornerRadius = Theme.RadiusMedium,
 		TextSize = 13,
-		LayoutOrder = 5,
+		LayoutOrder = 6,
 	})
 
 	-- Subtle desktop key hints
@@ -210,6 +221,14 @@ function RidingHudUI.Init(deps: UIDeps)
 			or input.UserInputType == Enum.UserInputType.MouseButton1
 		then
 			endGlide()
+		end
+	end)
+
+	toStallBtn.MouseButton1Click:Connect(function()
+		endGlide()
+		local mountedId = deps.State.GetMountedHorseId()
+		if mountedId and deps.Remotes.ReturnHorseToStall then
+			deps.Remotes.ReturnHorseToStall:FireServer({ HorseId = mountedId })
 		end
 	end)
 

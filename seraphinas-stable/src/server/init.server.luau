@@ -32,7 +32,7 @@ end)
 HorseService.Init(remotes, DataService, PlotService, RidingService)
 RidingService.Init(remotes, DataService, HorseService, PlotService)
 CareService.Init(remotes, DataService, HorseService, PlotService)
-DataService.SetContextGetters(nil, nil, CareService.GetDirtyStalls)
+DataService.SetContextGetters(nil, nil, CareService.GetDirtyStalls, HorseService.GetLedHorseId)
 EconomyService.Init(remotes, DataService, HorseService, PlotService, RidingService)
 MonetizationService.Init(remotes, DataService, PlotService)
 SchoolCircuitService.Init(remotes, DataService, HorseService, RidingService)
@@ -127,6 +127,7 @@ local function onPlayerRemoving(player: Player)
 	welcomeNotified[userId] = nil
 	lastClientReadyAt[userId] = nil
 
+	HorseService.StopLeading(player, true)
 	RidingService.ForceDismount(player)
 	HorseService.DespawnPlayerHorses(player)
 	DataService.RemovePlayer(player)

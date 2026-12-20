@@ -31,8 +31,24 @@ type TempAnimEntry = {
 	RestoreState: string,
 }
 
+type LeadState = {
+	Player: Player,
+	UserId: number,
+	HorseId: string,
+	Beam: Beam?,
+	HandAttachment: Attachment?,
+	DiedConn: RBXScriptConnection?,
+	CharRemovingConn: RBXScriptConnection?,
+}
+
 local WANDER_SPEED = 4.6
 local WANDER_ARRIVE_DIST = 1.25
+local LEAD_START_RANGE = 24
+local LEAD_FOLLOW_DIST = 6.2
+local LEAD_STOP_DIST = 5.6
+local LEAD_WALK_SPEED = 11.5
+local LEAD_TROT_SPEED = 19.5
+local LEAD_BREAK_DIST = 65
 local PREVIEW_SHOWCASE = {
 	{
 		BreedId = "arabian",
@@ -65,6 +81,8 @@ local horseModels: { [string]: Model } = {}
 local playerHorseIds: { [number]: { string } } = {}
 local wanderStates: { [string]: WanderState } = {}
 local tempAnims: { [string]: TempAnimEntry } = {}
+local ledByPlayer: { [number]: LeadState } = {}
+local leaderByHorse: { [string]: number } = {}
 local claimingStarter: { [number]: boolean } = {}
 local limiter = RateLimiter.New()
 
@@ -99,11 +117,142 @@ local function raycastGroundY(position: Vector3, fallbackY: number): number
 	params.FilterDescendantsInstances = ignore
 
 	local origin = Vector3.new(position.X, position.Y + 12, position.Z)
-	local hit = Workspace:Raycast(origin, Vector3.new(0, -40, 0), params)
-	if hit then
+	local ok, hit = pcall(function()
+		return Workspace:Raycast(origin, Vector3.new(0, -40, 0), params)
+	end)
+	if ok and hit then
 		return hit.Position.Y
 	end
 	return fallbackY
+end
+
+local function getCharacterLeadParts(player: Player): (Model?, Humanoid?, BasePart?, BasePart?)
+	local character = player.Character
+	if not character then
+		return nil, nil, nil, nil
+	end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local root = character:FindFirstChild("HumanoidRootPart")
+	local hand = character:FindFirstChild("RightHand")
+		or character:FindFirstChild("Right Arm")
+		or root
+	if humanoid and root and root:IsA("BasePart") and hand and hand:IsA("BasePart") then
+		return character, humanoid, root, hand
+	end
+	return character, humanoid, nil, nil
+end
+
+local function getOrCreateHorseLeadAttachment(model: Model): Attachment?
+	local muzzle = model:FindFirstChild("Muzzle", true)
+	if muzzle and muzzle:IsA("BasePart") then
+		local existing = muzzle:FindFirstChild("LeadAttachment")
+		if existing and existing:IsA("Attachment") then
+			return existing
+		end
+	end
+
+	local existingAny = model:FindFirstChild("LeadAttachment", true)
+	if existingAny and existingAny:IsA("Attachment") then
+		return existingAny
+	end
+
+	local anchorPart: BasePart? = nil
+	if muzzle and muzzle:IsA("BasePart") then
+		anchorPart = muzzle
+	else
+		local head = model:FindFirstChild("Head", true)
+		if head and head:IsA("BasePart") then
+			anchorPart = head
+		else
+			anchorPart = model.PrimaryPart
+		end
+	end
+	if not anchorPart then
+		return nil
+	end
+
+	local att = Instance.new("Attachment")
+	att.Name = "LeadAttachment"
+	att.Position = Vector3.new(0, -0.25, -0.35)
+	att.Axis = Vector3.new(0, -1, 0)
+	att.Parent = anchorPart
+	return att
+end
+
+local function attachLeadRope(handPart: BasePart, model: Model): (Beam?, Attachment?)
+	local staleHandAtt = handPart:FindFirstChild("LeadHandAttachment")
+	if staleHandAtt then
+		staleHandAtt:Destroy()
+	end
+	local staleBeam = model:FindFirstChild("LeadRopeBeam")
+	if staleBeam then
+		staleBeam:Destroy()
+	end
+
+	local horseAtt = getOrCreateHorseLeadAttachment(model)
+	if not horseAtt then
+		return nil, nil
+	end
+
+	local handAtt = Instance.new("Attachment")
+	handAtt.Name = "LeadHandAttachment"
+	handAtt.Position = if handPart.Name == "RightHand"
+		then Vector3.new(0, -0.35, 0)
+		elseif handPart.Name == "Right Arm" then Vector3.new(0, -0.95, 0)
+		else Vector3.new(0.9, -0.2, -0.4)
+	handAtt.Axis = Vector3.new(0, -1, 0)
+	handAtt.Parent = handPart
+
+	local beam = Instance.new("Beam")
+	beam.Name = "LeadRopeBeam"
+	beam.Attachment0 = handAtt
+	beam.Attachment1 = horseAtt
+	beam.Color = ColorSequence.new(Color3.fromRGB(224, 184, 118), Color3.fromRGB(186, 134, 76))
+	beam.Width0 = 0.14
+	beam.Width1 = 0.14
+	beam.Segments = 14
+	beam.CurveSize0 = 1.1
+	beam.CurveSize1 = 1.1
+	beam.FaceCamera = true
+	beam.LightEmission = 0.08
+	beam.Transparency = NumberSequence.new(0)
+	beam.Parent = model
+
+	return beam, handAtt
+end
+
+local function destroyLeadEntry(entry: LeadState)
+	if entry.DiedConn then
+		entry.DiedConn:Disconnect()
+		entry.DiedConn = nil
+	end
+	if entry.CharRemovingConn then
+		entry.CharRemovingConn:Disconnect()
+		entry.CharRemovingConn = nil
+	end
+	if entry.Beam then
+		entry.Beam:Destroy()
+		entry.Beam = nil
+	end
+	if entry.HandAttachment then
+		entry.HandAttachment:Destroy()
+		entry.HandAttachment = nil
+	end
+	if ledByPlayer[entry.UserId] == entry then
+		ledByPlayer[entry.UserId] = nil
+	end
+	if leaderByHorse[entry.HorseId] == entry.UserId then
+		leaderByHorse[entry.HorseId] = nil
+	end
+
+	local model = horseModels[entry.HorseId]
+	if model and model.Parent then
+		model:SetAttribute("LeaderUserId", 0)
+		local riderUserId = model:GetAttribute("RiderUserId")
+		if (not riderUserId or riderUserId == 0) and not wanderStates[entry.HorseId] then
+			model:SetAttribute("AnimState", "Idle")
+		end
+	end
 end
 
 local function pickPaddockPoint(waypoints: { Vector3 }): Vector3?
@@ -230,6 +379,85 @@ local function startLoops()
 			end
 		end
 
+		-- Server-driven lead rope follow loop
+		local leadSnapshot: { LeadState } = {}
+		for _, lead in ledByPlayer do
+			table.insert(leadSnapshot, lead)
+		end
+		for _, lead in leadSnapshot do
+			if ledByPlayer[lead.UserId] ~= lead then
+				continue
+			end
+
+			local model = horseModels[lead.HorseId]
+			local root = if model and model.Parent then model.PrimaryPart else nil
+			local riderUserId = if model and model.Parent
+				then model:GetAttribute("RiderUserId")
+				else nil
+			local _, humanoid, charRoot = getCharacterLeadParts(lead.Player)
+
+			if
+				not model
+				or not model.Parent
+				or not root
+				or not root.Anchored
+				or (riderUserId and riderUserId ~= 0)
+				or not humanoid
+				or humanoid.Health <= 0
+				or not charRoot
+			then
+				HorseService.StopLeading(lead.Player, true)
+				continue
+			end
+
+			local currentPos = root.CFrame.Position
+			local charPos = charRoot.CFrame.Position
+			local flatOffset = Vector3.new(charPos.X - currentPos.X, 0, charPos.Z - currentPos.Z)
+			local dist = flatOffset.Magnitude
+
+			if dist > LEAD_BREAK_DIST then
+				HorseService.StopLeading(lead.Player, true)
+				if dataServiceRef then
+					dataServiceRef.Notify(
+						lead.Player,
+						"Your lead rope slipped off—walk closer or whistle your horse!",
+						"warning"
+					)
+				end
+				continue
+			end
+
+			if dist > LEAD_FOLLOW_DIST then
+				local speed = if dist > 13 then LEAD_TROT_SPEED else LEAD_WALK_SPEED
+				local anim = if dist > 13 then "Trot" else "Walk"
+				local dir = flatOffset / dist
+				local moveDist = math.min(speed * stepDt, math.max(0, dist - LEAD_STOP_DIST))
+				local nextXZ = currentPos + dir * moveDist
+				local groundY = raycastGroundY(nextXZ, charPos.Y - 3)
+				local halfH = root.Size.Y * 0.5
+				local nextPos = Vector3.new(nextXZ.X, groundY + halfH, nextXZ.Z)
+
+				local currentLook = root.CFrame.LookVector
+				local flatLook = Vector3.new(currentLook.X, 0, currentLook.Z)
+				local blendedDir = dir
+				if flatLook.Magnitude > 0.01 then
+					blendedDir = flatLook.Unit:Lerp(dir, math.min(1, stepDt * 7))
+					if blendedDir.Magnitude > 0.01 then
+						blendedDir = blendedDir.Unit
+					else
+						blendedDir = dir
+					end
+				end
+
+				model:PivotTo(CFrame.lookAt(nextPos, nextPos + blendedDir))
+				if model:GetAttribute("AnimState") ~= anim then
+					model:SetAttribute("AnimState", anim)
+				end
+			elseif model:GetAttribute("AnimState") ~= "Idle" then
+				model:SetAttribute("AnimState", "Idle")
+			end
+		end
+
 		-- Gentle paddock wandering loop
 		for horseId, state in wanderStates do
 			local model = horseModels[horseId]
@@ -244,6 +472,7 @@ local function startLoops()
 			if
 				location ~= "paddock"
 				or (riderUserId and riderUserId ~= 0)
+				or leaderByHorse[horseId] ~= nil
 				or not root
 				or not root.Anchored
 			then
@@ -293,7 +522,7 @@ local function startLoops()
 					continue
 				end
 
-				local currentPos = root.Position
+				local currentPos = root.CFrame.Position
 				local flatOffset = Vector3.new(target.X - currentPos.X, 0, target.Z - currentPos.Z)
 				local dist = flatOffset.Magnitude
 				if dist <= WANDER_ARRIVE_DIST then
@@ -461,6 +690,7 @@ function HorseService.SpawnSingleHorse(player: Player, horseData: HorseData): Mo
 	local initialAnim = if horseData.Location == "paddock" then "Graze" else "Idle"
 	model:SetAttribute("AnimState", initialAnim)
 	model:SetAttribute("Whistled", false)
+	model:SetAttribute("LeaderUserId", 0)
 
 	horseModels[horseData.Id] = model
 
@@ -496,6 +726,157 @@ function HorseService.PauseWander(horseId: string)
 	end
 end
 
+function HorseService.GetLedHorseId(player: Player): string?
+	local entry = ledByPlayer[player.UserId]
+	return if entry then entry.HorseId else nil
+end
+
+function HorseService.StopLeading(player: Player, silent: boolean?): boolean
+	local entry = ledByPlayer[player.UserId]
+	if not entry then
+		return false
+	end
+
+	local horseName = "your horse"
+	local horse = HorseService.GetHorseData(player, entry.HorseId)
+	if horse then
+		horseName = horse.Name
+	end
+
+	destroyLeadEntry(entry)
+
+	if dataServiceRef then
+		dataServiceRef.SyncClient(player)
+		if not silent then
+			dataServiceRef.Notify(
+				player,
+				"You released " .. horseName .. " from the lead rope.",
+				"info"
+			)
+		end
+	end
+	return true
+end
+
+function HorseService.StopLeadingHorse(horseId: string, silent: boolean?): boolean
+	local leaderUserId = leaderByHorse[horseId]
+	if not leaderUserId then
+		return false
+	end
+	local entry = ledByPlayer[leaderUserId]
+	if not entry then
+		leaderByHorse[horseId] = nil
+		return false
+	end
+	return HorseService.StopLeading(entry.Player, silent)
+end
+
+function HorseService.MoveLedHorseNear(player: Player, targetCF: CFrame)
+	local entry = ledByPlayer[player.UserId]
+	if not entry then
+		return
+	end
+	local model = HorseService.GetHorseModel(entry.HorseId)
+	if not model or not model.PrimaryPart then
+		return
+	end
+
+	local flatLook = Vector3.new(targetCF.LookVector.X, 0, targetCF.LookVector.Z)
+	if flatLook.Magnitude < 0.01 then
+		flatLook = Vector3.new(0, 0, -1)
+	else
+		flatLook = flatLook.Unit
+	end
+
+	local besidePos = targetCF.Position - flatLook * 5.5
+	local groundY = raycastGroundY(besidePos, targetCF.Position.Y)
+	local halfH = model.PrimaryPart.Size.Y * 0.5
+	local pivotPos = Vector3.new(besidePos.X, groundY + halfH, besidePos.Z)
+	local facePos = Vector3.new(targetCF.Position.X, pivotPos.Y, targetCF.Position.Z)
+
+	model.PrimaryPart.Anchored = true
+	model.PrimaryPart.AssemblyLinearVelocity = Vector3.zero
+	model.PrimaryPart.AssemblyAngularVelocity = Vector3.zero
+	if (facePos - pivotPos).Magnitude > 0.1 then
+		model:PivotTo(CFrame.lookAt(pivotPos, facePos))
+	else
+		model:PivotTo(CFrame.lookAt(pivotPos, pivotPos + flatLook))
+	end
+	model:SetAttribute("AnimState", "Idle")
+end
+
+function HorseService.ReturnHorseToStall(player: Player, horseId: string): boolean
+	local horse = HorseService.GetHorseData(player, horseId)
+	if not horse then
+		if dataServiceRef then
+			dataServiceRef.Notify(player, "Horse not found in your stable.", "error")
+		end
+		return false
+	end
+
+	if ridingServiceRef and ridingServiceRef.GetMountedHorseId(player) == horseId then
+		ridingServiceRef.ForceDismount(player)
+	end
+
+	local model = HorseService.GetHorseModel(horseId)
+	if model then
+		local riderUserId = model:GetAttribute("RiderUserId")
+		if riderUserId and riderUserId ~= 0 and riderUserId ~= player.UserId then
+			if dataServiceRef then
+				dataServiceRef.Notify(
+					player,
+					horse.Name .. " is currently being ridden.",
+					"warning"
+				)
+			end
+			return false
+		end
+	end
+
+	HorseService.StopLeadingHorse(horseId, true)
+
+	horse.Location = "stall"
+	if dataServiceRef then
+		dataServiceRef.MarkDirty(player)
+	end
+	tempAnims[horseId] = nil
+	wanderStates[horseId] = nil
+
+	local plot = plotServiceRef and plotServiceRef.GetPlayerPlot(player)
+	if plot and plot.Model then
+		if model then
+			local root = model.PrimaryPart
+			local halfH = 0
+			if root then
+				root.Anchored = true
+				halfH = root.Size.Y * 0.5
+			end
+			local stallCF = plotServiceRef.GetStallSpawnCFrame(plot.Model, horse.StallIndex)
+			model:PivotTo(stallCF * CFrame.new(0, halfH, 0))
+			model:SetAttribute("Whistled", false)
+			model:SetAttribute("LeaderUserId", 0)
+			model:SetAttribute("AnimState", "Idle")
+			HorseBuilder.SyncAttributes(model, horse)
+		end
+
+		plotServiceRef.UpdateStallNameplate(
+			plot.Model,
+			horse.StallIndex,
+			formatStallPlateText(horse)
+		)
+	end
+
+	if dataServiceRef then
+		dataServiceRef.SyncClient(player)
+		dataServiceRef.Notify(
+			player,
+			string.format("%s is safely back in Stall %d!", horse.Name, horse.StallIndex),
+			"success"
+		)
+	end
+	return true
+end
+
 function HorseService.SpawnPlayerHorses(player: Player)
 	if not dataServiceRef then
 		return
@@ -514,9 +895,11 @@ function HorseService.SpawnPlayerHorses(player: Player)
 end
 
 function HorseService.DespawnPlayerHorses(player: Player)
+	HorseService.StopLeading(player, true)
 	local ids = playerHorseIds[player.UserId]
 	if ids then
 		for _, horseId in ids do
+			HorseService.StopLeadingHorse(horseId, true)
 			wanderStates[horseId] = nil
 			tempAnims[horseId] = nil
 			local model = horseModels[horseId]
@@ -711,6 +1094,8 @@ local function handleSetHorseLocation(player: Player, payload: any)
 		end
 	end
 
+	HorseService.StopLeadingHorse(horseId, true)
+
 	horse.Location = targetLocation :: HorseLocation
 	dataServiceRef.MarkDirty(player)
 	tempAnims[horseId] = nil
@@ -763,6 +1148,131 @@ local function handleSetHorseLocation(player: Player, payload: any)
 	)
 end
 
+local function handleToggleLeadHorse(player: Player, payload: any)
+	local userId = player.UserId
+	if not limiter:Check(userId, "ToggleLeadHorse", 6, 4) then
+		return
+	end
+
+	local requestedId: string? = nil
+	if type(payload) == "table" and type(payload.HorseId) == "string" and payload.HorseId ~= "" then
+		requestedId = payload.HorseId
+	end
+
+	local existingLead = ledByPlayer[userId]
+	if not requestedId or (existingLead and existingLead.HorseId == requestedId) then
+		HorseService.StopLeading(player, false)
+		return
+	end
+
+	if ridingServiceRef and ridingServiceRef.GetMountedHorseId(player) ~= nil then
+		dataServiceRef.Notify(player, "Dismount first to lead a horse!", "warning")
+		return
+	end
+
+	local horse = HorseService.GetHorseData(player, requestedId)
+	if not horse then
+		dataServiceRef.Notify(player, "You can only lead your own horses!", "warning")
+		return
+	end
+
+	local model = HorseService.GetHorseModel(requestedId)
+	local horseRoot = if model then model.PrimaryPart else nil
+	if not model or not horseRoot then
+		dataServiceRef.Notify(player, "That horse isn't spawned right now.", "error")
+		return
+	end
+
+	local riderUserId = model:GetAttribute("RiderUserId")
+	if riderUserId and riderUserId ~= 0 then
+		dataServiceRef.Notify(player, horse.Name .. " already has a rider.", "warning")
+		return
+	end
+
+	local _, humanoid, charRoot, handPart = getCharacterLeadParts(player)
+	if not humanoid or humanoid.Health <= 0 or not charRoot or not handPart then
+		return
+	end
+
+	if (charRoot.CFrame.Position - horseRoot.CFrame.Position).Magnitude > LEAD_START_RANGE then
+		dataServiceRef.Notify(
+			player,
+			"Walk a little closer to lead " .. horse.Name .. "!",
+			"warning"
+		)
+		return
+	end
+
+	-- Release any previously led horse or other leader cleanly
+	if existingLead then
+		HorseService.StopLeading(player, true)
+	end
+	if leaderByHorse[requestedId] and leaderByHorse[requestedId] ~= userId then
+		HorseService.StopLeadingHorse(requestedId, true)
+	end
+
+	wanderStates[requestedId] = nil
+	tempAnims[requestedId] = nil
+	horseRoot.Anchored = true
+	model:SetAttribute("Whistled", true)
+	model:SetAttribute("LeaderUserId", userId)
+	model:SetAttribute("AnimState", "Idle")
+
+	local beam, handAtt = attachLeadRope(handPart, model)
+
+	local entry: LeadState = {
+		Player = player,
+		UserId = userId,
+		HorseId = requestedId,
+		Beam = beam,
+		HandAttachment = handAtt,
+		DiedConn = nil,
+		CharRemovingConn = nil,
+	}
+	local okDied, diedSignal = pcall(function()
+		return humanoid.Died
+	end)
+	if okDied and diedSignal then
+		entry.DiedConn = diedSignal:Connect(function()
+			HorseService.StopLeading(player, true)
+		end)
+	end
+	local charRemovingSignal = player.CharacterRemoving
+	if charRemovingSignal then
+		entry.CharRemovingConn = charRemovingSignal:Connect(function()
+			HorseService.StopLeading(player, true)
+		end)
+	end
+
+	ledByPlayer[userId] = entry
+	leaderByHorse[requestedId] = userId
+
+	local data = dataServiceRef.GetData(player)
+	if data and data.ActiveHorseId ~= requestedId then
+		data.ActiveHorseId = requestedId
+		dataServiceRef.MarkDirty(player)
+	end
+
+	dataServiceRef.SyncClient(player)
+	dataServiceRef.Notify(
+		player,
+		string.format("Now leading %s! Walk around and they'll follow.", horse.Name),
+		"success"
+	)
+end
+
+local function handleReturnHorseToStall(player: Player, payload: any)
+	if not limiter:Check(player.UserId, "ReturnHorseToStall", 6, 5) then
+		return
+	end
+	if type(payload) ~= "table" or type(payload.HorseId) ~= "string" then
+		return
+	end
+	HorseService.ReturnHorseToStall(player, payload.HorseId)
+end
+
+local removingConnected = false
+
 function HorseService.Init(
 	remotes: RemoteMap,
 	dataService: any,
@@ -777,14 +1287,20 @@ function HorseService.Init(
 	remotes.ClaimStarter.OnServerEvent:Connect(handleClaimStarter)
 	remotes.RenameHorse.OnServerEvent:Connect(handleRenameHorse)
 	remotes.SetHorseLocation.OnServerEvent:Connect(handleSetHorseLocation)
+	remotes.ToggleLeadHorse.OnServerEvent:Connect(handleToggleLeadHorse)
+	remotes.ReturnHorseToStall.OnServerEvent:Connect(handleReturnHorseToStall)
 
 	populateAdoptionPreviews()
 	startLoops()
 
-	Players.PlayerRemoving:Connect(function(player: Player)
-		claimingStarter[player.UserId] = nil
-		limiter:ClearPlayer(player.UserId)
-	end)
+	if not removingConnected then
+		removingConnected = true
+		Players.PlayerRemoving:Connect(function(player: Player)
+			HorseService.StopLeading(player, true)
+			claimingStarter[player.UserId] = nil
+			limiter:ClearPlayer(player.UserId)
+		end)
+	end
 
 	local _ = remotesRef
 end

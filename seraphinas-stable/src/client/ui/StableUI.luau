@@ -221,8 +221,11 @@ local function rebuild()
 				5
 			)
 		end
+		if deps.State.GetLedHorseId() == horse.Id then
+			Theme.CreateBadge(badgesRow, "Leading", Color3.fromRGB(214, 162, 92), Theme.White, 6)
+		end
 
-		-- Controls row: Rename input + Save + Stall/Paddock toggle + Call + Tack
+		-- Controls row: Rename input + Save + To Stall + Paddock + Call + Tack
 		local controlsRow = Instance.new("Frame")
 		controlsRow.BackgroundTransparency = 1
 		controlsRow.Size = UDim2.new(1, 0, 0, 40)
@@ -240,7 +243,7 @@ local function rebuild()
 		renameBox.Name = "RenameInput"
 		renameBox.BackgroundColor3 = Theme.CreamLight
 		renameBox.BorderSizePixel = 0
-		renameBox.Size = UDim2.new(0.32, 0, 0, 34)
+		renameBox.Size = UDim2.new(0.24, 0, 0, 34)
 		renameBox.LayoutOrder = 1
 		renameBox.Font = Theme.FontBold
 		renameBox.PlaceholderText = "Horse name..."
@@ -255,8 +258,8 @@ local function rebuild()
 		Theme.AddPadding(renameBox, 2, 2, 8, 8)
 
 		local boxConstraint = Instance.new("UISizeConstraint")
-		boxConstraint.MinSize = Vector2.new(88, 34)
-		boxConstraint.MaxSize = Vector2.new(200, 34)
+		boxConstraint.MinSize = Vector2.new(74, 34)
+		boxConstraint.MaxSize = Vector2.new(180, 34)
 		boxConstraint.Parent = renameBox
 
 		renameBox:GetPropertyChangedSignal("Text"):Connect(function()
@@ -269,9 +272,9 @@ local function rebuild()
 		local saveBtn = Theme.CreateButton(controlsRow, "Save", {
 			Name = "SaveNameButton",
 			BackgroundColor3 = Theme.HoneyWood,
-			Size = UDim2.fromOffset(58, 34),
+			Size = UDim2.fromOffset(50, 34),
 			CornerRadius = Theme.RadiusSmall,
-			TextSize = 13,
+			TextSize = 12,
 			LayoutOrder = 2,
 		})
 		saveBtn.MouseButton1Click:Connect(function()
@@ -288,22 +291,43 @@ local function rebuild()
 			end
 		end)
 
-		local targetLocation = if horse.Location == "paddock" then "stall" else "paddock"
-		local locBtnLabel = if horse.Location == "paddock" then "To Stall" else "To Paddock"
-		local locBtn = Theme.CreateButton(controlsRow, locBtnLabel, {
-			Name = "ToggleLocationButton",
-			BackgroundColor3 = Theme.SkyBlue,
-			TextColor3 = Theme.Ink,
-			Size = UDim2.fromOffset(88, 34),
+		local toStallBtn = Theme.CreateButton(controlsRow, "To Stall", {
+			Name = "ReturnToStallButton",
+			BackgroundColor3 = Theme.HoneyWoodDark,
+			TextColor3 = Theme.White,
+			Size = UDim2.fromOffset(68, 34),
 			CornerRadius = Theme.RadiusSmall,
 			TextSize = 12,
 			LayoutOrder = 3,
 		})
-		locBtn.MouseButton1Click:Connect(function()
+		toStallBtn.MouseButton1Click:Connect(function()
+			if deps.Remotes.ReturnHorseToStall then
+				deps.Remotes.ReturnHorseToStall:FireServer({
+					HorseId = horse.Id,
+				})
+			end
+		end)
+
+		local inPaddock = horse.Location == "paddock"
+		local toPaddockBtn =
+			Theme.CreateButton(controlsRow, if inPaddock then "In Paddock" else "Paddock", {
+				Name = "ToPaddockButton",
+				BackgroundColor3 = if inPaddock then Theme.DisabledBg else Theme.SkyBlue,
+				TextColor3 = if inPaddock then Theme.DisabledText else Theme.Ink,
+				Size = UDim2.fromOffset(72, 34),
+				CornerRadius = Theme.RadiusSmall,
+				TextSize = 11,
+				LayoutOrder = 4,
+			})
+		toPaddockBtn.Active = not inPaddock
+		toPaddockBtn.MouseButton1Click:Connect(function()
+			if inPaddock then
+				return
+			end
 			if deps.Remotes.SetHorseLocation then
 				deps.Remotes.SetHorseLocation:FireServer({
 					HorseId = horse.Id,
-					Location = targetLocation,
+					Location = "paddock",
 				})
 			end
 		end)
@@ -311,10 +335,10 @@ local function rebuild()
 		local callBtn = Theme.CreateButton(controlsRow, "Call", {
 			Name = "CallHorseButton",
 			BackgroundColor3 = Theme.MeadowSage,
-			Size = UDim2.fromOffset(62, 34),
+			Size = UDim2.fromOffset(52, 34),
 			CornerRadius = Theme.RadiusSmall,
-			TextSize = 13,
-			LayoutOrder = 4,
+			TextSize = 12,
+			LayoutOrder = 5,
 		})
 		callBtn.MouseButton1Click:Connect(function()
 			deps.State.SetSelectedHorseId(horse.Id)
@@ -327,10 +351,10 @@ local function rebuild()
 		local tackBtn = Theme.CreateButton(controlsRow, "Tack", {
 			Name = "OpenTackButton",
 			BackgroundColor3 = Theme.Lavender,
-			Size = UDim2.fromOffset(62, 34),
+			Size = UDim2.fromOffset(52, 34),
 			CornerRadius = Theme.RadiusSmall,
-			TextSize = 13,
-			LayoutOrder = 5,
+			TextSize = 12,
+			LayoutOrder = 6,
 		})
 		tackBtn.MouseButton1Click:Connect(function()
 			deps.OpenPanel("TackShop", { HorseId = horse.Id })
@@ -346,6 +370,7 @@ local function computeRenderKey(data: PlayerData?): string
 		tostring(data.Coins),
 		tostring(data.UnlockedStalls),
 		tostring(data.ActiveHorseId or ""),
+		tostring(if storedDeps then (storedDeps.State.GetLedHorseId() or "") else ""),
 		tostring(if storedDeps then storedDeps.State.IsOwner() else false),
 	}
 	for _, h in data.Horses do

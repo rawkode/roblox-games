@@ -30,6 +30,8 @@ local REMOTE_NAMES = {
 	"HurdleCleared",
 	"RequestProductPurchase",
 	"SchoolCircuitAction",
+	"ToggleLeadHorse",
+	"ReturnHorseToStall",
 }
 
 export type RemoteMap = {
@@ -58,6 +60,8 @@ export type RemoteMap = {
 	HurdleCleared: RemoteEvent,
 	RequestProductPurchase: RemoteEvent,
 	SchoolCircuitAction: RemoteEvent,
+	ToggleLeadHorse: RemoteEvent,
+	ReturnHorseToStall: RemoteEvent,
 }
 
 local Remotes = {
