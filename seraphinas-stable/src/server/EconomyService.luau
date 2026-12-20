@@ -38,6 +38,7 @@ local hurdleCooldowns: { [string]: number } = {}
 local lastAnyHurdleAt: { [number]: number } = {}
 local playerCoinCooldowns: { [number]: { [number]: number } } = {}
 local wiredCoins: { [Instance]: boolean } = {}
+local adoptingInFlight: { [number]: boolean } = {}
 local limiter = RateLimiter.New()
 
 local function getCharacterRoot(player: Player): BasePart?
@@ -53,7 +54,12 @@ local function getCharacterRoot(player: Player): BasePart?
 end
 
 local function handleAdoptHorse(player: Player, payload: any)
-	if not limiter:Check(player.UserId, "AdoptHorse", 2, 4) then
+	local userId = player.UserId
+	if adoptingInFlight[userId] then
+		dataServiceRef.Notify(player, "Please wait for your adoption to finish!", "info")
+		return
+	end
+	if not limiter:Check(userId, "AdoptHorse", 2, 4) then
 		return
 	end
 	if type(payload) ~= "table" then
@@ -86,8 +92,8 @@ local function handleAdoptHorse(player: Player, payload: any)
 		return
 	end
 
-	local hasFree, stallIndex = EconomyLogic.HasFreeStall(data)
-	if not hasFree or not stallIndex then
+	local hasFree, initialStallIndex = EconomyLogic.HasFreeStall(data)
+	if not hasFree or not initialStallIndex then
 		dataServiceRef.Notify(
 			player,
 			"All unlocked stalls are full! Unlock another stall first.",
@@ -110,51 +116,88 @@ local function handleAdoptHorse(player: Player, payload: any)
 	end
 
 	local breedInfo = HorseCatalog.BreedsById[breedId]
-	local filteredName = horseServiceRef.FilterHorseName(player, payload.Name, breedInfo.Name)
+	adoptingInFlight[userId] = true
+	local ok, adoptErr = pcall(function()
+		local filteredName = horseServiceRef.FilterHorseName(player, payload.Name, breedInfo.Name)
 
-	data.Coins -= cost
-	data.HasClaimedStarter = true
+		-- Revalidate session, free stall, and balance after async TextService yield
+		local currentData = dataServiceRef.GetData(player)
+		if currentData ~= data then
+			return
+		end
 
-	local horseId = HttpService:GenerateGUID(false)
-	local horseRecord = EconomyLogic.CreateHorseRecord(
-		horseId,
-		filteredName,
-		breedId,
-		coatId,
-		markingId,
-		maneId,
-		stallIndex,
-		os.time()
-	)
-	table.insert(data.Horses, horseRecord)
-	data.ActiveHorseId = horseRecord.Id
-	dataServiceRef.MarkDirty(player)
+		local stillFree, stallIndex = EconomyLogic.HasFreeStall(currentData)
+		if not stillFree or not stallIndex then
+			dataServiceRef.Notify(
+				player,
+				"All unlocked stalls are full! Unlock another stall first.",
+				"warning"
+			)
+			return
+		end
 
-	horseServiceRef.SpawnSingleHorse(player, horseRecord)
+		if currentData.Coins < cost then
+			dataServiceRef.Notify(
+				player,
+				string.format("You need %d Horseshoes to adopt this horse.", cost),
+				"warning"
+			)
+			return
+		end
 
-	local plot = plotServiceRef.GetPlayerPlot(player)
-	if plot and plot.Model then
-		plotServiceRef.UpdateStallNameplate(plot.Model, stallIndex, horseRecord.Name)
+		currentData.Coins -= cost
+		currentData.HasClaimedStarter = true
+
+		local horseId = HttpService:GenerateGUID(false)
+		local horseRecord = EconomyLogic.CreateHorseRecord(
+			horseId,
+			filteredName,
+			breedId,
+			coatId,
+			markingId,
+			maneId,
+			stallIndex,
+			os.time()
+		)
+		table.insert(currentData.Horses, horseRecord)
+		currentData.ActiveHorseId = horseRecord.Id
+		dataServiceRef.MarkDirty(player)
+
+		horseServiceRef.SpawnSingleHorse(player, horseRecord)
+
+		local plot = plotServiceRef.GetPlayerPlot(player)
+		if plot and plot.Model then
+			plotServiceRef.UpdateStallNameplate(plot.Model, stallIndex, horseRecord.Name)
+		end
+
+		if remotesRef then
+			remotesRef.CareFX:FireAllClients({
+				HorseId = horseRecord.Id,
+				Action = "Adopt",
+				PlayerUserId = userId,
+			})
+		end
+
+		dataServiceRef.SyncClient(player)
+		dataServiceRef.Notify(
+			player,
+			string.format(
+				"Congratulations! %s joined your stable in Stall %d!",
+				horseRecord.Name,
+				stallIndex
+			),
+			"success"
+		)
+	end)
+	adoptingInFlight[userId] = nil
+	if not ok then
+		warn(
+			"[EconomyService] AdoptHorse failed for UserId "
+				.. tostring(userId)
+				.. ": "
+				.. tostring(adoptErr)
+		)
 	end
-
-	if remotesRef then
-		remotesRef.CareFX:FireAllClients({
-			HorseId = horseRecord.Id,
-			Action = "Adopt",
-			PlayerUserId = player.UserId,
-		})
-	end
-
-	dataServiceRef.SyncClient(player)
-	dataServiceRef.Notify(
-		player,
-		string.format(
-			"Congratulations! %s joined your stable in Stall %d!",
-			horseRecord.Name,
-			stallIndex
-		),
-		"success"
-	)
 end
 
 local function handleUnlockStall(player: Player)
@@ -723,6 +766,7 @@ function EconomyService.Init(
 
 	Players.PlayerRemoving:Connect(function(player: Player)
 		local userId = player.UserId
+		adoptingInFlight[userId] = nil
 		limiter:ClearPlayer(userId)
 		lastAnyHurdleAt[userId] = nil
 		playerCoinCooldowns[userId] = nil

@@ -65,6 +65,7 @@ local horseModels: { [string]: Model } = {}
 local playerHorseIds: { [number]: { string } } = {}
 local wanderStates: { [string]: WanderState } = {}
 local tempAnims: { [string]: TempAnimEntry } = {}
+local claimingStarter: { [number]: boolean } = {}
 local limiter = RateLimiter.New()
 
 local rng = Random.new()
@@ -529,7 +530,11 @@ function HorseService.DespawnPlayerHorses(player: Player)
 end
 
 local function handleClaimStarter(player: Player, arg1: any, arg2: any)
-	if not limiter:Check(player.UserId, "ClaimStarter", 2, 5) then
+	local userId = player.UserId
+	if claimingStarter[userId] then
+		return
+	end
+	if not limiter:Check(userId, "ClaimStarter", 2, 5) then
 		return
 	end
 	local data = dataServiceRef.GetData(player)
@@ -562,37 +567,65 @@ local function handleClaimStarter(player: Player, arg1: any, arg2: any)
 		return
 	end
 
-	local hasFree, stallIndex = EconomyLogic.HasFreeStall(data)
-	if not hasFree or not stallIndex then
+	local hasFree, initialStallIndex = EconomyLogic.HasFreeStall(data)
+	if not hasFree or not initialStallIndex then
 		dataServiceRef.Notify(player, "No empty stall is available right now.", "error")
 		return
 	end
 
-	local horseName = HorseService.FilterHorseName(player, rawName, preset.Name)
-	local horseId = HttpService:GenerateGUID(false)
-	local horseRecord = EconomyLogic.CreateHorseRecord(
-		horseId,
-		horseName,
-		preset.BreedId,
-		preset.CoatId,
-		preset.MarkingId,
-		preset.ManeId,
-		stallIndex,
-		os.time()
-	)
+	claimingStarter[userId] = true
+	local ok, err = pcall(function()
+		local horseName = HorseService.FilterHorseName(player, rawName, preset.Name)
 
-	table.insert(data.Horses, horseRecord)
-	data.HasClaimedStarter = true
-	data.ActiveHorseId = horseRecord.Id
-	dataServiceRef.MarkDirty(player)
+		-- Revalidate session and starter eligibility after async TextService yield
+		local currentData = dataServiceRef.GetData(player)
+		if currentData ~= data then
+			return
+		end
+		if currentData.HasClaimedStarter then
+			dataServiceRef.Notify(player, "You've already claimed your starter horse!", "warning")
+			return
+		end
+		local stillFree, stallIndex = EconomyLogic.HasFreeStall(currentData)
+		if not stillFree or not stallIndex then
+			dataServiceRef.Notify(player, "No empty stall is available right now.", "error")
+			return
+		end
 
-	HorseService.SpawnSingleHorse(player, horseRecord)
-	dataServiceRef.SyncClient(player)
-	dataServiceRef.Notify(
-		player,
-		string.format("Welcome to Seraphina's Stable! Meet %s!", horseRecord.Name),
-		"success"
-	)
+		local horseId = HttpService:GenerateGUID(false)
+		local horseRecord = EconomyLogic.CreateHorseRecord(
+			horseId,
+			horseName,
+			preset.BreedId,
+			preset.CoatId,
+			preset.MarkingId,
+			preset.ManeId,
+			stallIndex,
+			os.time()
+		)
+
+		table.insert(currentData.Horses, horseRecord)
+		currentData.HasClaimedStarter = true
+		currentData.ActiveHorseId = horseRecord.Id
+		dataServiceRef.MarkDirty(player)
+
+		HorseService.SpawnSingleHorse(player, horseRecord)
+		dataServiceRef.SyncClient(player)
+		dataServiceRef.Notify(
+			player,
+			string.format("Welcome to Seraphina's Stable! Meet %s!", horseRecord.Name),
+			"success"
+		)
+	end)
+	claimingStarter[userId] = nil
+	if not ok then
+		warn(
+			"[HorseService] ClaimStarter failed for UserId "
+				.. tostring(userId)
+				.. ": "
+				.. tostring(err)
+		)
+	end
 end
 
 local function handleRenameHorse(player: Player, payload: any)
@@ -615,21 +648,27 @@ local function handleRenameHorse(player: Player, payload: any)
 	end
 
 	local newName = HorseService.FilterHorseName(player, payload.Name, horse.Name)
-	horse.Name = newName
+
+	-- Re-fetch after async TextService yield in case player disconnected or session changed
+	local currentHorse = HorseService.GetHorseData(player, horseId)
+	if not currentHorse then
+		return
+	end
+	currentHorse.Name = newName
 	dataServiceRef.MarkDirty(player)
 
 	local model = HorseService.GetHorseModel(horseId)
 	if model then
-		HorseBuilder.SyncAttributes(model, horse)
-		HorseBuilder.UpdateOverhead(model, horse)
+		HorseBuilder.SyncAttributes(model, currentHorse)
+		HorseBuilder.UpdateOverhead(model, currentHorse)
 	end
 
 	local plot = plotServiceRef.GetPlayerPlot(player)
 	if plot and plot.Model then
 		plotServiceRef.UpdateStallNameplate(
 			plot.Model,
-			horse.StallIndex,
-			formatStallPlateText(horse)
+			currentHorse.StallIndex,
+			formatStallPlateText(currentHorse)
 		)
 	end
 
@@ -743,6 +782,7 @@ function HorseService.Init(
 	startLoops()
 
 	Players.PlayerRemoving:Connect(function(player: Player)
+		claimingStarter[player.UserId] = nil
 		limiter:ClearPlayer(player.UserId)
 	end)
 
