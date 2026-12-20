@@ -786,11 +786,18 @@ test(
 	function()
 		local t0 = 1_700_000_000
 
-		-- 1. Fresh nil record acquires cleanly
+		-- 1. Fresh nil record acquires cleanly and blocks another server even with Data == nil
 		local status1, env1, data1 = SessionDataLogic.TryAcquireLock(nil, "ServerA", t0)
 		assertEqual(status1, "acquired")
 		assertEqual(data1, nil)
+		assertTrue(env1 ~= nil and env1.EnvelopeVersion == SessionDataLogic.ENVELOPE_VERSION)
 		assertTrue(env1 ~= nil and env1.Lock ~= nil and env1.Lock.JobId == "ServerA")
+
+		local blockedEmpty = SessionDataLogic.TryAcquireLock(env1, "ServerB", t0 + 1)
+		assertEqual(blockedEmpty, "locked")
+		local canRelEmpty, releasedEmpty = SessionDataLogic.TransformReleaseOnly(env1, "ServerA")
+		assertTrue(canRelEmpty)
+		assertTrue(releasedEmpty ~= nil and releasedEmpty.Lock == nil)
 
 		-- Populate save on ServerA
 		local profile = EconomyLogic.CreateDefaultPlayerData(t0)
@@ -825,8 +832,15 @@ test(
 		assertTrue(releasedEnv ~= nil and releasedEnv.Lock == nil)
 		assertEqual(releasedEnv.Data.Coins, 420)
 
+		-- Stale ServerA cannot save after releasing its own lock either
+		local staleOwnSave, staleOwnEnv =
+			SessionDataLogic.TransformSave(releasedEnv, wiped, "ServerA", t0 + 91, true)
+		assertEqual(staleOwnSave, false)
+		assertEqual(staleOwnEnv, nil)
+
 		-- 4. Expired lock (>= TTL) is safely stolen preserving existing data
 		local expiredEnv = {
+			EnvelopeVersion = SessionDataLogic.ENVELOPE_VERSION,
 			Lock = { JobId = "DeadServer", AcquiredAt = t0 },
 			Data = profile,
 		}
@@ -838,6 +852,19 @@ test(
 		assertEqual(statusC, "acquired")
 		assertTrue(envC ~= nil and envC.Lock ~= nil and envC.Lock.JobId == "ServerC")
 		assertEqual(dataC.Coins, 420)
+
+		-- After ServerC saves newer progress and releases the lock, DeadServer finishing late is rejected
+		local newerProfile = EconomyLogic.CreateDefaultPlayerData(t0 + 301)
+		newerProfile.Coins = 500
+		local savedC, releasedC =
+			SessionDataLogic.TransformSave(envC, newerProfile, "ServerC", t0 + 302, true)
+		assertTrue(savedC)
+		assertTrue(releasedC ~= nil and releasedC.Lock == nil)
+		local lateDeadSave, lateDeadEnv =
+			SessionDataLogic.TransformSave(releasedC, { Coins = 31 }, "DeadServer", t0 + 303, true)
+		assertEqual(lateDeadSave, false)
+		assertEqual(lateDeadEnv, nil)
+		assertEqual(releasedC.Data.Coins, 500)
 
 		-- 5. TransformReleaseOnly clears own lock without modifying data
 		local relC, relEnvC = SessionDataLogic.TransformReleaseOnly(envC, "ServerC")

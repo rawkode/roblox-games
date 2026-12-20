@@ -6,11 +6,13 @@ export type SessionLock = {
 }
 
 export type DataEnvelope = {
+	EnvelopeVersion: number,
 	Lock: SessionLock?,
 	Data: any,
 }
 
 local SessionDataLogic = {
+	ENVELOPE_VERSION = 1,
 	SESSION_LOCK_TTL = 300, -- 5 minutes
 }
 
@@ -19,7 +21,10 @@ function SessionDataLogic.UnwrapEnvelope(raw: any): (SessionLock?, any)
 		return nil, nil
 	end
 
-	if type(raw) == "table" and raw.Data ~= nil then
+	if
+		type(raw) == "table"
+		and (raw.EnvelopeVersion ~= nil or raw.Data ~= nil or type(raw.Lock) == "table")
+	then
 		local lock: SessionLock? = nil
 		if
 			type(raw.Lock) == "table"
@@ -70,6 +75,7 @@ function SessionDataLogic.TryAcquireLock(
 	end
 
 	local envelope: DataEnvelope = {
+		EnvelopeVersion = SessionDataLogic.ENVELOPE_VERSION,
 		Lock = {
 			JobId = jobId,
 			AcquiredAt = nowTime,
@@ -85,14 +91,17 @@ function SessionDataLogic.TransformSave(
 	jobId: string,
 	nowTime: number,
 	releaseLock: boolean,
-	ttl: number?
+	_ttl: number?
 ): (boolean, DataEnvelope?)
 	local lock = SessionDataLogic.UnwrapEnvelope(raw)
-	if SessionDataLogic.IsLockActiveByOther(lock, jobId, nowTime, ttl) then
+	-- Require exact lock ownership on every save so a stale session can never overwrite
+	-- newer progress even after another server saves and releases the lock.
+	if not lock or lock.JobId ~= jobId then
 		return false, nil
 	end
 
 	local envelope: DataEnvelope = {
+		EnvelopeVersion = SessionDataLogic.ENVELOPE_VERSION,
 		Lock = if releaseLock
 			then nil
 			else {
@@ -111,6 +120,7 @@ function SessionDataLogic.TransformReleaseOnly(raw: any, jobId: string): (boolea
 	end
 
 	local envelope: DataEnvelope = {
+		EnvelopeVersion = SessionDataLogic.ENVELOPE_VERSION,
 		Lock = nil,
 		Data = existingData,
 	}
