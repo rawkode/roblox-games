@@ -76,6 +76,19 @@ To test saving/loading player progress (`SeraphinasStable_v1`) inside Roblox Stu
 
 > Note: Without API Services enabled (or in an unpublished local file), the server gracefully falls back to in-memory session data so you can still playtest every mechanic.
 
+### Enable Mesh APIs (for sculpted horses)
+
+The horses are sculpted at server start with Roblox's `EditableMesh` API, which published experiences
+must opt in to:
+
+1. Open **Experience Settings > Security** in Studio (or **Configure > Settings** on the Creator
+   Dashboard).
+2. Turn on **Allow Mesh / Image APIs**, save, and restart the servers.
+
+Without it the game still works, but horses are built from simple blocks and the server log shows a
+`[SculptKit]` warning. Shapes live in `src/shared/HorseMeshLibrary.luau`, and
+`src/server/HorseSculpt.luau` assembles them.
+
 ### Configure Max Players
 
 Set **Maximum Visitor Count (Max Players) = 6** in Roblox Game Settings (`Configure Place → Access`) to match the 6 personal stable plots (`Config.PLOT_COUNT = 6`). If a 7th player ever joins a live server, `init.server.luau` safely releases their lock without saving and asks them to rejoin a fresh meadow.

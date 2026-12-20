@@ -1,5 +1,5 @@
 {
-  description = "Roblox games monorepo (Seraphina's Stable) — build, test, and play locally on NixOS";
+  description = "Roblox games monorepo (Seraphina's Stable & Caleb's Moose Ranch) — build, test, publish, and play locally on NixOS";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -16,140 +16,94 @@
       ];
 
       forAllSystems = nixpkgs.lib.genAttrs systems;
-    in
-    {
-      packages = forAllSystems (
-        system:
-        let
-          pkgs = nixpkgs.legacyPackages.${system};
-          lib = pkgs.lib;
 
-          seraphinasSrc = lib.cleanSourceWith {
-            src = ./seraphinas-stable;
-            filter =
-              path: type:
-              let
-                baseName = baseNameOf (toString path);
-              in
-              lib.cleanSourceFilter path type
-              && baseName != ".rokit"
-              && baseName != "sourcemap.json"
-              && !(lib.hasSuffix ".rbxl" baseName)
-              && !(lib.hasSuffix ".rbxlx" baseName)
-              && !(lib.hasSuffix ".rbxl.lock" baseName)
-              && !(lib.hasSuffix ".rbxlx.lock" baseName);
-          };
+      cleanGameSource =
+        lib: srcPath:
+        lib.cleanSourceWith {
+          src = srcPath;
+          filter =
+            path: type:
+            let
+              baseName = baseNameOf (toString path);
+            in
+            lib.cleanSourceFilter path type
+            && baseName != ".rokit"
+            && baseName != "sourcemap.json"
+            && !(lib.hasSuffix ".rbxl" baseName)
+            && !(lib.hasSuffix ".rbxlx" baseName)
+            && !(lib.hasSuffix ".rbxl.lock" baseName)
+            && !(lib.hasSuffix ".rbxlx.lock" baseName);
+        };
 
-          seraphinasStable = pkgs.stdenvNoCC.mkDerivation {
-            pname = "seraphinas-stable";
-            version = "0.1.0";
-            src = seraphinasSrc;
-
-            nativeBuildInputs = [ pkgs.rojo ];
-
-            buildPhase = ''
-              runHook preBuild
-              rojo build default.project.json -o seraphinas-stable.rbxl
-              runHook postBuild
-            '';
-
-            installPhase = ''
-              runHook preInstall
-              mkdir -p "$out"
-              cp seraphinas-stable.rbxl "$out/seraphinas-stable.rbxl"
-              runHook postInstall
-            '';
-
-            meta = {
-              description = "Seraphina's Stable Roblox place file built with Rojo";
-              platforms = systems;
-            };
-          };
-        in
+      mkGamePackage =
         {
-          seraphinas-stable = seraphinasStable;
-          default = seraphinasStable;
-        }
-      );
+          pkgs,
+          name,
+          src,
+          description,
+        }:
+        pkgs.stdenvNoCC.mkDerivation {
+          pname = name;
+          version = "0.1.0";
+          inherit src;
 
-      checks = forAllSystems (
-        system:
-        let
-          pkgs = nixpkgs.legacyPackages.${system};
-          lib = pkgs.lib;
+          nativeBuildInputs = [ pkgs.rojo ];
 
-          seraphinasSrc = lib.cleanSourceWith {
-            src = ./seraphinas-stable;
-            filter =
-              path: type:
-              let
-                baseName = baseNameOf (toString path);
-              in
-              lib.cleanSourceFilter path type
-              && baseName != ".rokit"
-              && baseName != "sourcemap.json"
-              && !(lib.hasSuffix ".rbxl" baseName)
-              && !(lib.hasSuffix ".rbxlx" baseName)
-              && !(lib.hasSuffix ".rbxl.lock" baseName)
-              && !(lib.hasSuffix ".rbxlx.lock" baseName);
+          buildPhase = ''
+            runHook preBuild
+            rojo build default.project.json -o ${name}.rbxl
+            runHook postBuild
+          '';
+
+          installPhase = ''
+            runHook preInstall
+            mkdir -p "$out"
+            cp ${name}.rbxl "$out/${name}.rbxl"
+            runHook postInstall
+          '';
+
+          meta = {
+            inherit description;
+            platforms = systems;
           };
-        in
-        {
-          # Offline sandbox checks (note: selene std="roblox" fetches its schema online,
-          # so full lint including selene is provided via `nix run .#lint` / `nix run .#check`).
-          seraphinas-stable-build = self.packages.${system}.seraphinas-stable;
+        };
 
-          seraphinas-stable-format = pkgs.runCommand "seraphinas-stable-format" {
-            nativeBuildInputs = [ pkgs.stylua ];
-          } ''
-            cp -r ${seraphinasSrc} ./project
-            chmod -R u+w ./project
-            cd ./project
-            stylua --check src tests
-            touch "$out"
-          '';
-
-          seraphinas-stable-tests = pkgs.runCommand "seraphinas-stable-tests" {
-            nativeBuildInputs = [ pkgs.lune ];
-          } ''
-            cp -r ${seraphinasSrc} ./project
-            chmod -R u+w ./project
-            cd ./project
-            lune run tests/run.luau
-            lune run tests/regression.luau
-            touch "$out"
-          '';
+      mkResolveProjectDir = dirName: ''
+        resolve_project_dir() {
+          local root=""
+          if root="$(git rev-parse --show-toplevel 2>/dev/null)" && [ -f "$root/${dirName}/default.project.json" ]; then
+            printf '%s\n' "$root/${dirName}"
+            return 0
+          fi
+          if [ -f "$PWD/${dirName}/default.project.json" ]; then
+            printf '%s\n' "$PWD/${dirName}"
+            return 0
+          fi
+          if [ -f "$PWD/default.project.json" ] && [ "$(basename "$PWD")" = "${dirName}" ] && [ -d "$PWD/src/shared" ]; then
+            printf '%s\n' "$PWD"
+            return 0
+          fi
+          return 1
         }
-      );
+      '';
 
-      apps = forAllSystems (
-        system:
+      mkGameApps =
+        {
+          pkgs,
+          system,
+          dirName,
+          shortName,
+          displayName,
+          package,
+          serveCmd,
+          publishCmd,
+        }:
         let
-          pkgs = nixpkgs.legacyPackages.${system};
           lib = pkgs.lib;
-          seraphinasStable = self.packages.${system}.seraphinas-stable;
-
-          resolveProjectDir = ''
-            resolve_project_dir() {
-              local root=""
-              if root="$(git rev-parse --show-toplevel 2>/dev/null)" && [ -f "$root/seraphinas-stable/default.project.json" ]; then
-                printf '%s\n' "$root/seraphinas-stable"
-                return 0
-              fi
-              if [ -f "$PWD/seraphinas-stable/default.project.json" ]; then
-                printf '%s\n' "$PWD/seraphinas-stable"
-                return 0
-              fi
-              if [ -f "$PWD/default.project.json" ] && [ -d "$PWD/src/shared" ]; then
-                printf '%s\n' "$PWD"
-                return 0
-              fi
-              return 1
-            }
-          '';
+          resolveProjectDir = mkResolveProjectDir dirName;
 
           buildApp = pkgs.writeShellApplication {
-            name = "seraphinas-build";
+            name = "${shortName}-build";
             runtimeInputs = [
               pkgs.rojo
               pkgs.git
@@ -160,13 +114,13 @@
                 echo "error: run this from inside the roblox-games repository checkout." >&2
                 exit 1
               fi
-              rojo build "$project_dir/default.project.json" -o "$project_dir/seraphinas-stable.rbxl"
-              echo "Built: $project_dir/seraphinas-stable.rbxl"
+              rojo build "$project_dir/default.project.json" -o "$project_dir/${dirName}.rbxl"
+              echo "Built: $project_dir/${dirName}.rbxl"
             '';
           };
 
           serveApp = pkgs.writeShellApplication {
-            name = "seraphinas-serve";
+            name = "${shortName}-serve";
             runtimeInputs = [
               pkgs.rojo
               pkgs.git
@@ -177,13 +131,13 @@
                 echo "error: run this from inside the roblox-games repository checkout." >&2
                 exit 1
               fi
-              echo "Serving Seraphina's Stable from $project_dir (connect via the Rojo Studio plugin)..."
+              echo "Serving ${displayName} from $project_dir (connect via the Rojo Studio plugin)..."
               exec rojo serve "$project_dir/default.project.json" "$@"
             '';
           };
 
           testApp = pkgs.writeShellApplication {
-            name = "seraphinas-test";
+            name = "${shortName}-test";
             runtimeInputs = [
               pkgs.lune
               pkgs.git
@@ -197,11 +151,12 @@
               cd "$project_dir"
               lune run tests/run.luau
               lune run tests/regression.luau
+              if [ -f tests/ui.luau ]; then lune run tests/ui.luau; fi
             '';
           };
 
           lintApp = pkgs.writeShellApplication {
-            name = "seraphinas-lint";
+            name = "${shortName}-lint";
             runtimeInputs = [
               pkgs.stylua
               pkgs.selene
@@ -220,7 +175,7 @@
           };
 
           checkApp = pkgs.writeShellApplication {
-            name = "seraphinas-check";
+            name = "${shortName}-check";
             runtimeInputs = [
               pkgs.stylua
               pkgs.selene
@@ -235,22 +190,23 @@
                 exit 1
               fi
               cd "$project_dir"
-              echo "==> Checking formatting (StyLua)"
+              echo "==> [${displayName}] Checking formatting (StyLua)"
               stylua --check src tests
-              echo "==> Linting (Selene)"
+              echo "==> [${displayName}] Linting (Selene)"
               selene src tests
-              echo "==> Running unit tests & E2E simulation (Lune)"
+              echo "==> [${displayName}] Running unit tests & E2E simulation (Lune)"
               lune run tests/run.luau
-              echo "==> Running concurrency & persistence regression suite (Lune)"
+              echo "==> [${displayName}] Running concurrency & persistence regression suite (Lune)"
               lune run tests/regression.luau
-              echo "==> Building place file (Rojo)"
-              rojo build default.project.json -o seraphinas-stable.rbxl
-              echo "All checks passed! Built: $project_dir/seraphinas-stable.rbxl"
+              if [ -f tests/ui.luau ]; then lune run tests/ui.luau; fi
+              echo "==> [${displayName}] Building place file (Rojo)"
+              rojo build default.project.json -o ${dirName}.rbxl
+              echo "All checks passed! Built: $project_dir/${dirName}.rbxl"
             '';
           };
 
           publishApp = pkgs.writeShellApplication {
-            name = "seraphinas-publish";
+            name = "${shortName}-publish";
             runtimeInputs = [
               pkgs.rojo
               pkgs.curl
@@ -263,9 +219,9 @@
 
               usage() {
                 cat <<'EOF'
-              Usage: nix run .#publish -- [options]
+              Usage: ${publishCmd} -- [options]
 
-              Builds Seraphina's Stable with Rojo (when run inside a repo checkout) and
+              Builds ${displayName} with Rojo (when run inside a repo checkout) and
               uploads it directly to Roblox via the Open Cloud Place Publishing v1 API
               without opening Roblox Studio or Wine.
 
@@ -364,11 +320,11 @@
               fi
 
               if project_dir="$(resolve_project_dir)"; then
-                rbxl_path="$project_dir/seraphinas-stable.rbxl"
-                echo "==> Building Seraphina's Stable from local checkout..."
+                rbxl_path="$project_dir/${dirName}.rbxl"
+                echo "==> Building ${displayName} from local checkout..."
                 rojo build "$project_dir/default.project.json" -o "$rbxl_path"
               else
-                rbxl_path="${seraphinasStable}/seraphinas-stable.rbxl"
+                rbxl_path="${package}/${dirName}.rbxl"
               fi
 
               header_file=""
@@ -431,12 +387,204 @@
             '';
           };
 
-          linuxApps = lib.optionalAttrs (system == "x86_64-linux") {
+          playApp = pkgs.writeShellApplication {
+            name = "${shortName}-play";
+            runtimeInputs = [
+              pkgs.rojo
+              pkgs.vinegar
+              pkgs.git
+              pkgs.coreutils
+            ];
+            text = ''
+              ${resolveProjectDir}
+              if project_dir="$(resolve_project_dir)"; then
+                rbxl_path="$project_dir/${dirName}.rbxl"
+                echo "==> Building ${displayName} from local checkout..."
+                rojo build "$project_dir/default.project.json" -o "$rbxl_path"
+              else
+                cache_dir="''${XDG_CACHE_HOME:-$HOME/.cache}/${dirName}"
+                mkdir -p "$cache_dir"
+                rbxl_path="$cache_dir/${dirName}.rbxl"
+                cp -f "${package}/${dirName}.rbxl" "$rbxl_path"
+                chmod 644 "$rbxl_path"
+              fi
+
+              abs_path="$(realpath "$rbxl_path")"
+              win_path="Z:''${abs_path//\//\\}"
+
+              cat <<EOF
+              ============================================================
+                ${displayName} — launching in Roblox Studio (Vinegar)
+              ============================================================
+                Place file : $abs_path
+                Wine path  : $win_path
+
+                Tips:
+                  - First run opens Vinegar to set up Wine & Roblox Studio.
+                  - Once Studio loads the place, press F5 to play locally!
+                  - For live-sync editing, run: ${serveCmd}
+                  - To configure Vinegar, run:  nix run .#studio -- manage
+              ============================================================
+              EOF
+
+              exec vinegar run "$win_path"
+            '';
+          };
+        in
+        {
+          build = {
+            type = "app";
+            program = lib.getExe buildApp;
+          };
+          serve = {
+            type = "app";
+            program = lib.getExe serveApp;
+          };
+          test = {
+            type = "app";
+            program = lib.getExe testApp;
+          };
+          lint = {
+            type = "app";
+            program = lib.getExe lintApp;
+          };
+          check = {
+            type = "app";
+            program = lib.getExe checkApp;
+          };
+          publish = {
+            type = "app";
+            program = lib.getExe publishApp;
+          };
+          checkBin = checkApp;
+        }
+        // lib.optionalAttrs (system == "x86_64-linux") {
+          play = {
+            type = "app";
+            program = lib.getExe playApp;
+          };
+        };
+    in
+    {
+      packages = forAllSystems (
+        system:
+        let
+          pkgs = nixpkgs.legacyPackages.${system};
+          lib = pkgs.lib;
+
+          seraphinasStable = mkGamePackage {
+            inherit pkgs;
+            name = "seraphinas-stable";
+            src = cleanGameSource lib ./seraphinas-stable;
+            description = "Seraphina's Stable Roblox place file built with Rojo";
+          };
+
+          calebsMooseRanch = mkGamePackage {
+            inherit pkgs;
+            name = "calebs-moose-ranch";
+            src = cleanGameSource lib ./calebs-moose-ranch;
+            description = "Caleb's Moose Ranch Roblox place file built with Rojo";
+          };
+        in
+        {
+          seraphinas-stable = seraphinasStable;
+          calebs-moose-ranch = calebsMooseRanch;
+          default = seraphinasStable;
+        }
+      );
+
+      checks = forAllSystems (
+        system:
+        let
+          pkgs = nixpkgs.legacyPackages.${system};
+          lib = pkgs.lib;
+
+          seraphinasSrc = cleanGameSource lib ./seraphinas-stable;
+          calebsSrc = cleanGameSource lib ./calebs-moose-ranch;
+
+          mkFormatCheck =
+            name: src:
+            pkgs.runCommand "${name}-format"
+              {
+                nativeBuildInputs = [ pkgs.stylua ];
+              }
+              ''
+                cp -r ${src} ./project
+                chmod -R u+w ./project
+                cd ./project
+                stylua --check src tests
+                touch "$out"
+              '';
+
+          mkTestCheck =
+            name: src:
+            pkgs.runCommand "${name}-tests"
+              {
+                nativeBuildInputs = [ pkgs.lune ];
+              }
+              ''
+                cp -r ${src} ./project
+                chmod -R u+w ./project
+                cd ./project
+                lune run tests/run.luau
+                lune run tests/regression.luau
+                if [ -f tests/ui.luau ]; then lune run tests/ui.luau; fi
+                touch "$out"
+              '';
+        in
+        {
+          # Offline sandbox checks (note: selene std="roblox" fetches its schema online,
+          # so full lint including selene is provided via `nix run .#lint` / `nix run .#check`).
+          seraphinas-stable-build = self.packages.${system}.seraphinas-stable;
+          seraphinas-stable-format = mkFormatCheck "seraphinas-stable" seraphinasSrc;
+          seraphinas-stable-tests = mkTestCheck "seraphinas-stable" seraphinasSrc;
+
+          calebs-moose-ranch-build = self.packages.${system}.calebs-moose-ranch;
+          calebs-moose-ranch-format = mkFormatCheck "calebs-moose-ranch" calebsSrc;
+          calebs-moose-ranch-tests = mkTestCheck "calebs-moose-ranch" calebsSrc;
+        }
+      );
+
+      apps = forAllSystems (
+        system:
+        let
+          pkgs = nixpkgs.legacyPackages.${system};
+          lib = pkgs.lib;
+
+          seraphinaApps = mkGameApps {
+            inherit pkgs system;
+            dirName = "seraphinas-stable";
+            shortName = "seraphinas";
+            displayName = "Seraphina's Stable";
+            package = self.packages.${system}.seraphinas-stable;
+            serveCmd = "nix run .#serve";
+            publishCmd = "nix run .#publish";
+          };
+
+          calebApps = mkGameApps {
+            inherit pkgs system;
+            dirName = "calebs-moose-ranch";
+            shortName = "caleb";
+            displayName = "Caleb's Moose Ranch";
+            package = self.packages.${system}.calebs-moose-ranch;
+            serveCmd = "nix run .#caleb-serve";
+            publishCmd = "nix run .#caleb-publish";
+          };
+
+          checkAllApp = pkgs.writeShellApplication {
+            name = "roblox-games-check-all";
+            text = ''
+              ${lib.getExe seraphinaApps.checkBin}
+              ${lib.getExe calebApps.checkBin}
+            '';
+          };
+
+          studioApps = lib.optionalAttrs (system == "x86_64-linux") {
             studio = {
               type = "app";
               program = lib.getExe (
                 pkgs.writeShellApplication {
-                  name = "seraphinas-studio";
+                  name = "roblox-studio";
                   runtimeInputs = [ pkgs.vinegar ];
                   text = ''
                     exec vinegar "$@"
@@ -444,88 +592,35 @@
                 }
               );
             };
-
-            play = {
-              type = "app";
-              program = lib.getExe (
-                pkgs.writeShellApplication {
-                  name = "seraphinas-play";
-                  runtimeInputs = [
-                    pkgs.rojo
-                    pkgs.vinegar
-                    pkgs.git
-                    pkgs.coreutils
-                  ];
-                  text = ''
-                    ${resolveProjectDir}
-                    if project_dir="$(resolve_project_dir)"; then
-                      rbxl_path="$project_dir/seraphinas-stable.rbxl"
-                      echo "==> Building Seraphina's Stable from local checkout..."
-                      rojo build "$project_dir/default.project.json" -o "$rbxl_path"
-                    else
-                      cache_dir="''${XDG_CACHE_HOME:-$HOME/.cache}/seraphinas-stable"
-                      mkdir -p "$cache_dir"
-                      rbxl_path="$cache_dir/seraphinas-stable.rbxl"
-                      cp -f "${seraphinasStable}/seraphinas-stable.rbxl" "$rbxl_path"
-                      chmod 644 "$rbxl_path"
-                    fi
-
-                    abs_path="$(realpath "$rbxl_path")"
-                    win_path="Z:''${abs_path//\//\\}"
-
-                    cat <<EOF
-                    ============================================================
-                      Seraphina's Stable — launching in Roblox Studio (Vinegar)
-                    ============================================================
-                      Place file : $abs_path
-                      Wine path  : $win_path
-
-                      Tips:
-                        - First run opens Vinegar to set up Wine & Roblox Studio.
-                        - Once Studio loads the place, press F5 to play locally!
-                        - For live-sync editing, run: nix run .#serve
-                        - To configure Vinegar, run:  nix run .#studio -- manage
-                    ============================================================
-                    EOF
-
-                    exec vinegar run "$win_path"
-                  '';
-                }
-              );
-            };
+            play = seraphinaApps.play;
+            caleb-play = calebApps.play;
           };
 
           baseApps = {
-            build = {
+            build = seraphinaApps.build;
+            serve = seraphinaApps.serve;
+            test = seraphinaApps.test;
+            lint = seraphinaApps.lint;
+            check = seraphinaApps.check;
+            publish = seraphinaApps.publish;
+
+            caleb-build = calebApps.build;
+            caleb-serve = calebApps.serve;
+            caleb-test = calebApps.test;
+            caleb-lint = calebApps.lint;
+            caleb-check = calebApps.check;
+            caleb-publish = calebApps.publish;
+
+            check-all = {
               type = "app";
-              program = lib.getExe buildApp;
-            };
-            serve = {
-              type = "app";
-              program = lib.getExe serveApp;
-            };
-            test = {
-              type = "app";
-              program = lib.getExe testApp;
-            };
-            lint = {
-              type = "app";
-              program = lib.getExe lintApp;
-            };
-            check = {
-              type = "app";
-              program = lib.getExe checkApp;
-            };
-            publish = {
-              type = "app";
-              program = lib.getExe publishApp;
+              program = lib.getExe checkAllApp;
             };
           };
         in
         baseApps
-        // linuxApps
+        // studioApps
         // {
-          default = if system == "x86_64-linux" then linuxApps.play else baseApps.build;
+          default = if system == "x86_64-linux" then studioApps.play else baseApps.build;
         }
       );
 
@@ -549,13 +644,15 @@
             ];
 
             shellHook = ''
-              echo "Seraphina's Stable dev shell ready."
-              echo "  nix run .#play    - build & open in Roblox Studio via Vinegar (x86_64-linux)"
-              echo "  nix run .#serve   - live-sync with the Rojo Studio plugin"
-              echo "  nix run .#publish - build & publish to Roblox via Open Cloud API"
-              echo "  nix run .#check   - StyLua + Selene + Lune tests + Rojo build"
-              echo "  nix build         - build result/seraphinas-stable.rbxl"
-              echo "  nix flake check   - offline sandbox format, test & build checks"
+              echo "roblox-games dev shell ready (Seraphina's Stable & Caleb's Moose Ranch)."
+              echo "  nix run .#play          - build & open Seraphina's Stable in Roblox Studio (x86_64-linux)"
+              echo "  nix run .#caleb-play    - build & open Caleb's Moose Ranch in Roblox Studio (x86_64-linux)"
+              echo "  nix run .#serve         - live-sync Seraphina's Stable with Rojo"
+              echo "  nix run .#caleb-serve   - live-sync Caleb's Moose Ranch with Rojo"
+              echo "  nix run .#publish       - build & publish Seraphina's Stable via Open Cloud API"
+              echo "  nix run .#caleb-publish - build & publish Caleb's Moose Ranch via Open Cloud API"
+              echo "  nix run .#check-all     - StyLua + Selene + Lune tests + Rojo build for both games"
+              echo "  nix flake check         - offline sandbox format, test & build checks"
             '';
           };
         }
